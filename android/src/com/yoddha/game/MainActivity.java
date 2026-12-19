@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             String url = req.getUrl().toString();
-            if (!url.startsWith(ORIGIN)) return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, null);
+            if (!url.startsWith(ORIGIN)) return null; // internet battles: let the WebView reach the network
             String path = req.getUrl().getPath();
             if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
             path = path.substring(1);

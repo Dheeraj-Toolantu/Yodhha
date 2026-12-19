@@ -16,7 +16,7 @@ Then open http://localhost:8000. Three.js loads from the jsDelivr CDN, so you ne
 
 `dist/YODDHA.apk` is a ready-to-install Android build (Android 7.0 or newer, landscape, works offline). Copy it to the phone, open it and allow "install unknown apps" when asked.
 
-The app wraps the same game in a full-screen WebView and bundles Three.js and the fonts, so it needs no internet. It adds a native Wi-Fi link for two-phone battles (`android/src/com/yoddha/game/NetBridge.java`).
+The app wraps the same game in a full-screen WebView and bundles Three.js and the fonts, so it needs no internet (except for internet battles). It adds a native Wi-Fi link for two-phone battles (`android/src/com/yoddha/game/NetBridge.java`).
 
 To rebuild it (no Gradle or Android Studio needed):
 
@@ -37,13 +37,25 @@ The site can also be served by EAS Hosting at an `expo.app` address (`expo/`):
 - **From GitHub:** add a repository secret `EXPO_TOKEN` (expo.dev → Account settings → Access tokens). Every push to `main` deploys via `.github/workflows/expo-hosting.yml`.
 - **From your computer:** `cd expo && npm install && npx eas login && npm run deploy`. The first run asks to create the project and pick a subdomain.
 
-Wi-Fi battles need the Android app; everything else plays in the browser.
+Internet battles work in the browser and in the app. Wi-Fi battles without internet need the Android app.
+
+## Internet battle (browser or app)
+
+1. Both players open **Online battle**.
+2. One taps **Create room** and sends the 5-letter room code to the other (**Copy** or **Share**).
+3. The other types the code under **Join with code** and taps **Join**.
+4. Both pick a warrior, the host picks the arena, and both tap **Ready!** The room shows your ping.
+
+The fight runs directly between the two devices over a WebRTC data channel, with the same lockstep netcode as Wi-Fi battles. The input delay is picked from the measured ping (up to 12 frames), so it stays smooth on normal home and mobile connections. The public PeerJS server (0.peerjs.com) only introduces the two players; no account is needed. A few strict networks (some offices, some mobile carriers) block direct connections; then the join times out with a message, and another network usually works. Options in the page URL:
+
+- `?peerhost=example.com&peerport=443&peerpath=/` – use your own PeerJS server (`npx peer --port 9000`), add `&peersecure=0` for plain HTTP.
+- `?turn=turn:turn.example.com:3478&turnuser=…&turnpass=…` – add a TURN relay for networks that block direct connections.
 
 ## Wi-Fi battle (Android)
 
 1. Put both phones on the same Wi-Fi network, or turn on one phone's hotspot and connect the other to it.
-2. On both phones open **Wi-Fi battle**.
-3. One phone taps **Host a battle**. The other sees it under *Battles on this Wi-Fi* and taps **Join**. If it does not appear (some routers block broadcasts), type the address shown on the host phone and tap **Join**.
+2. On both phones open **Online battle**.
+3. One phone taps **Host on Wi-Fi**. The other sees it under *Battles on this Wi-Fi* and taps **Join**. If it does not appear (some routers block broadcasts), type the address shown on the host phone and tap **Join**.
 4. Both pick a warrior and colours, the host picks the arena, and both tap **Ready!**
 
 Each player sees their own warrior on the left. Rematch or change fighters from the results screen.
@@ -60,7 +72,7 @@ How it works: both phones run the same fixed-step simulation in lockstep. Each p
 | Modes | Story (Chapter I, 5 stages with a boss), Quick fight vs CPU (4 difficulties), Versus (2 players on one device), Training (10-step interactive tutorial), Practice (dummy settings, infinite meters, move list). |
 | Progression | Warrior level, per-fighter mastery that unlocks colours (nothing for sale), 8 achievements, match stats. Saved in the browser's local storage. |
 | Characters | Anatomical human bodies: one smooth skinned mesh per fighter (chest, abs, shoulders, biceps, calves) that bends at the joints, sculpted heads with jaw, cheekbones, nose, lips and ears, real eyes that blink, eyebrows, tapered hairlines and beards, closed fists with fingers, bare feet in sandals. |
-| Multiplayer | Wi-Fi battles between two Android phones (lockstep netcode with desync repair), plus Versus on one device. |
+| Multiplayer | Internet battles with room codes (WebRTC, browser or app) and Wi-Fi battles between two Android phones, both with lockstep netcode and desync repair; plus Versus on one device. |
 | Controls | Touch (floating stick + buttons, adjustable size and opacity), keyboard for two players, gamepads. |
 | Settings | Music/effects volume, graphics quality (low/medium/high), camera shake and flashes, touch layout, round time, rounds to win. |
 
@@ -72,7 +84,7 @@ How it works: both phones run the same fixed-step simulation in lockstep. Each p
 
 ## Not in this build
 
-Wi-Fi battles cover local multiplayer. The BRD's internet and live-service items need servers and accounts, so they are not here: online ranked 1v1 over the internet, matchmaking, authentication, server-side validation and anti-cheat, analytics, remote config, purchases. The BRD proposes Unity for the shipping client; this is a browser prototype of the combat and content, useful for playtesting the vertical slice.
+Internet and Wi-Fi battles cover friendly 1v1 with a room code. The BRD's live-service items need servers and accounts, so they are not here: ranked play, random matchmaking, authentication, server-side validation and anti-cheat, analytics, remote config, purchases. The BRD proposes Unity for the shipping client; this is a browser prototype of the combat and content, useful for playtesting the vertical slice.
 
 ## Code map
 
@@ -83,7 +95,7 @@ Wi-Fi battles cover local multiplayer. The BRD's internet and live-service items
 - `src/anim.js` – pose library and blending
 - `src/model.js` – procedural rigged character models, armour and weapons
 - `src/human.js` – skinned human body, sculpted head, eyes, hair, hands and feet
-- `src/net.js` – Wi-Fi lobby, lockstep netcode, checksums and state resync
+- `src/net.js` – online lobby (internet room codes via PeerJS, Wi-Fi), lockstep netcode, checksums and state resync
 - `src/arena.js` – the three arenas
 - `src/fx.js` – particles, trails, impact effects, beams
 - `src/audio.js` – synthesised sound effects and music

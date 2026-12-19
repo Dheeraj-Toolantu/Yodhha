@@ -484,6 +484,12 @@ class Game {
   bindOnline() {
     const n = this.net;
     $('#olHost').onclick = () => { this.audio.play('ui'); n.hostGame(); };
+    $('#olCreate').onclick = () => { this.audio.play('ui'); n.hostOnline(); };
+    $('#olJoinCode').onclick = () => { this.audio.play('ui'); n.joinOnline($('#olCodeIn').value); };
+    $('#olCodeIn').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); n.joinOnline(e.target.value); } };
+    $('#olCopy').onclick = () => { this.audio.play('ui'); n.copyCode(); };
+    $('#olShare').hidden = !navigator.share;
+    $('#olShare').onclick = () => { this.audio.play('ui'); n.shareCode(); };
     $('#olJoinIp').onclick = () => { this.audio.play('ui'); n.joinGame($('#olIp').value.trim()); };
     $('#olName').onchange = (e) => n.setName(e.target.value.trim());
     $('#olSkin').onclick = () => { this.audio.play('ui'); n.cycleSkin(); };
