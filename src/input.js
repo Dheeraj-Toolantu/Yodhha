@@ -49,34 +49,78 @@ export class Input {
   }
 
   // On-screen controls: floating joystick on the left half, buttons on the right.
+  // Phones use touch events, tracked per finger. Every touch event lists the fingers still
+  // on the screen, so a finger whose release the browser never reported (iOS Safari drops
+  // touchend/pointerup during multi-touch and system gestures) is let go on the next event.
   bindTouch(root, stickEl, knobEl) {
-    let id = null, ox = 0, oy = 0;
     const R = 55;
     const zone = root.querySelector('.stick-zone');
-    zone.addEventListener('pointerdown', (e) => {
-      if (id !== null) return; id = e.pointerId; ox = e.clientX; oy = e.clientY;
-      zone.setPointerCapture(id);
-      stickEl.style.left = ox + 'px'; stickEl.style.top = oy + 'px'; stickEl.classList.add('on');
-      this.lastDevice = 'touch'; e.preventDefault();
-    });
-    const move = (e) => {
-      if (e.pointerId !== id) return;
-      let dx = e.clientX - ox, dy = e.clientY - oy; const d = Math.hypot(dx, dy);
+    const btns = [...root.querySelectorAll('[data-act]')];
+    const fingers = new Map(); // touch id -> { kind: 'stick' | 'btn', el, act, ox, oy }
+    let stickId = null;
+    const refresh = () => {
+      const held = {};
+      for (const f of fingers.values()) if (f.kind === 'btn') held[f.act] = true;
+      for (const b of btns) { const on = !!held[b.dataset.act]; this.touchBtn[b.dataset.act] = on; b.classList.toggle('down', on); }
+    };
+    const stickStart = (id, x, y) => {
+      stickId = id; fingers.set(id, { kind: 'stick', ox: x, oy: y });
+      stickEl.style.left = x + 'px'; stickEl.style.top = y + 'px'; stickEl.classList.add('on');
+    };
+    const stickMove = (f, x, y) => {
+      let dx = x - f.ox, dy = y - f.oy; const d = Math.hypot(dx, dy);
       if (d > R) { dx *= R / d; dy *= R / d; }
       knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
       const nx = dx / R, ny = -dy / R;
       this.touch.x = Math.abs(nx) > 0.22 ? nx : 0; this.touch.y = Math.abs(ny) > 0.35 ? ny : 0;
     };
-    const end = (e) => {
-      if (e.pointerId !== id) return; id = null; this.touch.x = this.touch.y = 0;
-      knobEl.style.transform = ''; stickEl.classList.remove('on');
-    };
-    zone.addEventListener('pointermove', move); zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
-    root.querySelectorAll('[data-act]').forEach((b) => {
-      const a = b.dataset.act;
-      const down = (e) => { e.preventDefault(); this.touchBtn[a] = true; b.classList.add('down'); this.lastDevice = 'touch'; if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {} };
-      const up = (e) => { e.preventDefault(); this.touchBtn[a] = false; b.classList.remove('down'); };
-      b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
-    });
+    const stickEnd = () => { stickId = null; this.touch.x = this.touch.y = 0; knobEl.style.transform = ''; stickEl.classList.remove('on'); };
+    const release = (id) => { const f = fingers.get(id); if (!f) return; fingers.delete(id); if (f.kind === 'stick') stickEnd(); };
+    this.releaseTouch = () => { for (const id of [...fingers.keys()]) release(id); refresh(); };
+    const buzz = () => { if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {} };
+
+    if ('ontouchstart' in window) {
+      const reconcile = (e) => {
+        const live = new Set([...e.touches].map((t) => t.identifier));
+        for (const id of [...fingers.keys()]) if (!live.has(id)) release(id);
+      };
+      root.addEventListener('touchstart', (e) => {
+        let hit = false;
+        for (const t of e.changedTouches) {
+          const el = t.target instanceof Element ? t.target : null;
+          const b = el && el.closest('[data-act]');
+          if (b && root.contains(b)) { fingers.set(t.identifier, { kind: 'btn', act: b.dataset.act }); hit = true; buzz(); }
+          else if (el && zone.contains(el)) { if (stickId === null) stickStart(t.identifier, t.clientX, t.clientY); hit = true; }
+        }
+        if (hit) { e.preventDefault(); this.lastDevice = 'touch'; }
+        reconcile(e); refresh();
+      }, { passive: false });
+      document.addEventListener('touchmove', (e) => {
+        for (const t of e.changedTouches) { const f = fingers.get(t.identifier); if (f && f.kind === 'stick') stickMove(f, t.clientX, t.clientY); }
+        if (fingers.size) e.preventDefault();
+      }, { passive: false });
+      const end = (e) => { for (const t of e.changedTouches) release(t.identifier); reconcile(e); refresh(); };
+      document.addEventListener('touchend', end, { passive: false, capture: true });
+      document.addEventListener('touchcancel', end, { passive: false, capture: true });
+      // iOS pinch/zoom gestures would otherwise steal the touches.
+      for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, (e) => e.preventDefault(), { passive: false });
+    } else {
+      // Pen or mouse on devices without touch events.
+      zone.addEventListener('pointerdown', (e) => {
+        if (stickId !== null) return; zone.setPointerCapture(e.pointerId);
+        stickStart('p' + e.pointerId, e.clientX, e.clientY); this.lastDevice = 'touch'; e.preventDefault();
+      });
+      zone.addEventListener('pointermove', (e) => { const f = fingers.get('p' + e.pointerId); if (f) stickMove(f, e.clientX, e.clientY); });
+      const pend = (e) => { release('p' + e.pointerId); refresh(); };
+      zone.addEventListener('pointerup', pend); zone.addEventListener('pointercancel', pend);
+      for (const b of btns) {
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); fingers.set('p' + e.pointerId, { kind: 'btn', act: b.dataset.act }); this.lastDevice = 'touch'; refresh(); });
+        for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, pend);
+      }
+    }
+    // Let go of everything when the page loses focus or is hidden (call, notification, app switch).
+    const all = () => this.releaseTouch();
+    addEventListener('blur', all); addEventListener('pagehide', all);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) all(); });
   }
 }
