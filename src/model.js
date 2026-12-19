@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { JOINTS } from './anim.js';
 import { mergeChildren } from './merge.js';
+import { buildSkinnedBody, bindBody, buildCuirass, buildHead, buildFist, buildFoot, animateFace, hairTexture, skinTexture } from './human.js';
 
 // Procedural, rigged warrior models: everything is built from primitives at runtime,
 // so the game ships with no external art assets.
@@ -15,7 +16,7 @@ function mesh(parent, geo, mat, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1]) {
   return m;
 }
 function joint(parent, name, p, rig) {
-  const o = new THREE.Object3D(); o.name = name; o.position.set(...p); parent.add(o); rig[name] = o; return o;
+  const o = new THREE.Bone(); o.name = name; o.position.set(...p); parent.add(o); rig[name] = o; return o;
 }
 
 // Shared geometry cache (models are rebuilt between rounds/menus).
@@ -59,12 +60,16 @@ function bladeGeo(len, width, curve, wavy = 0) {
 export function makeMaterials(colors, skin) {
   const c = { ...colors, ...(skin || {}) };
   return {
-    skin: std({ color: c.skin, roughness: 0.5, metalness: 0.02 }),
+    skin: new THREE.MeshPhysicalMaterial({ color: c.skin, map: skinTexture(), roughness: 0.56, metalness: 0, sheen: 0.18, sheenColor: new THREE.Color(0xff8866), sheenRoughness: 0.45, clearcoat: 0.06, clearcoatRoughness: 0.6 }),
+    lip: std({ color: new THREE.Color(c.skin).multiply(new THREE.Color(0xc07a74)), roughness: 0.42 }),
+    sclera: std({ color: 0xece6dc, roughness: 0.18 }),
+    iris: std({ color: c.iris || 0x2a1608, roughness: 0.15, emissive: c.irisGlow ? c.accent : 0x000000, emissiveIntensity: c.irisGlow ? 1.2 : 0 }),
+    pupil: std({ color: 0x050403, roughness: 0.1 }),
     cloth: std({ color: c.cloth, roughness: 0.82, side: THREE.DoubleSide }),
     cloth2: std({ color: c.cloth2, roughness: 0.78, side: THREE.DoubleSide }),
     gold: std({ color: c.metal, roughness: 0.25, metalness: 1 }),
     leather: std({ color: 0x3a2416, roughness: 0.7, metalness: 0.05 }),
-    hair: std({ color: c.hair, roughness: 0.65 }),
+    hair: std({ color: c.hair, map: hairTexture(), roughness: 0.55, metalness: 0.05 }),
     steel: std({ color: 0xdfe4ec, roughness: 0.14, metalness: 1 }),
     wood: std({ color: 0x5a3518, roughness: 0.6 }),
     glow: std({ color: c.accent, emissive: c.accent, emissiveIntensity: 2.6, roughness: 0.4 }),
@@ -162,7 +167,8 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   if (opts.shadow) {
     // Shadow clone / boss variant: dark translucent body with glowing edges.
     const dark = std({ color: 0x1a1024, roughness: 0.3, metalness: 0.6, emissive: def.colors.accent, emissiveIntensity: 0.12, transparent: opts.alpha != null, opacity: opts.alpha ?? 1 });
-    for (const k of ['skin', 'cloth', 'cloth2', 'gold', 'leather', 'hair', 'steel', 'wood']) M[k] = dark;
+    for (const k of ['skin', 'cloth', 'cloth2', 'gold', 'leather', 'hair', 'steel', 'wood', 'lip', 'pupil']) M[k] = dark;
+    M.sclera = M.iris = M.eye;
     if (opts.alpha != null) { M.glow = M.glow.clone(); M.glow.transparent = true; M.glow.opacity = opts.alpha; }
   }
   const rig = {};
@@ -177,14 +183,6 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   const neck = joint(chest, 'neck', [0, 0.3, 0], rig);
   const head = joint(neck, 'head', [0, 0.07, 0], rig);
 
-  // Pelvis and abdomen
-  mesh(hips, geo('pelvis', () => new THREE.SphereGeometry(0.16, 16, 12)), M.cloth2, [0, -0.02, 0], [0, 0, 0], [1.05 * b, 0.7, 0.75 * b]);
-  mesh(spine, geo('abdomen', () => lathe([[0.001, -0.02], [0.13, 0], [0.138, 0.1], [0.15, 0.2], [0.001, 0.22]], 18)), M.skin, [0, -0.04, 0], [0, 0, 0], [b, 1, 0.72 * b]);
-  // Torso: tapered, broad shoulders
-  const torsoGeo = geo('torso', () => lathe([[0.001, -0.06], [0.15, -0.04], [0.175, 0.06], [0.215, 0.18], [0.235, 0.27], [0.2, 0.33], [0.09, 0.36], [0.001, 0.37]], 22));
-  mesh(chest, torsoGeo, M.skin, [0, 0, 0], [0, 0, 0], [b, 1, 0.66 * b]);
-  // Pectorals hint
-  for (const sx of [-1, 1]) mesh(chest, geo('pec', () => new THREE.SphereGeometry(0.085, 12, 8)), M.skin, [sx * 0.085 * b, 0.2, 0.085 * b], [0, 0, 0], [1.1 * b, 0.75, 0.55]);
   // Belt / waist sash
   mesh(hips, geo('belt', () => new THREE.TorusGeometry(0.158, 0.03, 8, 28)), M.gold, [0, 0.05, 0], [Math.PI / 2, 0, 0], [b, 0.75 * b, 1]);
   mesh(hips, geo('beltGem', () => new THREE.OctahedronGeometry(0.03)), M.glow, [0, 0.05, 0.125 * b]).castShadow = false;
@@ -198,19 +196,7 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   const flap = mesh(hips, flapGeo, M.cloth2, [0, 0.02, 0.16 * b]);
   rig.flap = flap;
 
-  // Head
-  mesh(neck, geo('neck', () => new THREE.CylinderGeometry(0.052, 0.06, 0.1, 10)), M.skin, [0, 0.02, 0], [0, 0, 0], [b, 1, b]);
-  mesh(head, geo('head', () => new THREE.SphereGeometry(0.105, 24, 18)), M.skin, [0, 0.08, 0.01], [0, 0, 0], [0.9, 1.08, 1]);
-  mesh(head, geo('jaw', () => new THREE.SphereGeometry(0.075, 14, 10)), M.skin, [0, 0.025, 0.035], [0, 0, 0], [1, 0.8, 1]);
-  mesh(head, geo('nose', () => new THREE.ConeGeometry(0.016, 0.05, 6)), M.skin, [0, 0.07, 0.108], [0.3, 0, 0]);
-  for (const sx of [-1, 1]) {
-    mesh(head, geo('eye', () => new THREE.SphereGeometry(0.013, 8, 6)), M.eye, [sx * 0.036, 0.095, 0.092]).castShadow = false;
-    mesh(head, geo('brow', () => new THREE.BoxGeometry(0.045, 0.01, 0.015)), M.hair, [sx * 0.037, 0.118, 0.098], [0, 0, sx * -0.18]);
-    mesh(head, geo('ear', () => new THREE.SphereGeometry(0.022, 8, 6)), M.skin, [sx * 0.093, 0.08, 0], [0, 0, 0], [0.5, 1, 0.8]);
-    mesh(head, geo('earring', () => new THREE.TorusGeometry(0.014, 0.004, 6, 12)), M.gold, [sx * 0.097, 0.045, 0]);
-  }
-  // Hair cap
-  mesh(head, geo('hairCap', () => new THREE.SphereGeometry(0.11, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55)), M.hair, [0, 0.095, -0.005], [-0.25, 0, 0], [0.95, 1.05, 1.05]);
+  buildHead(head, M, look, rig);
   if (look.head === 'mukut') {
     mesh(head, geo('crown', () => new THREE.CylinderGeometry(0.075, 0.1, 0.12, 16, 1, true)), M.gold, [0, 0.2, 0]);
     mesh(head, geo('crownTop', () => new THREE.ConeGeometry(0.075, 0.16, 16)), M.gold, [0, 0.33, 0]);
@@ -218,8 +204,6 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
     mesh(head, geo('crownBand', () => new THREE.TorusGeometry(0.1, 0.01, 6, 24)), M.glow, [0, 0.15, 0], [Math.PI / 2, 0, 0]).castShadow = false;
     mesh(head, geo('hairLong', () => new THREE.CylinderGeometry(0.08, 0.05, 0.3, 10)), M.hair, [0, -0.05, -0.08], [0.3, 0, 0]);
   } else if (look.head === 'beard') {
-    mesh(head, geo('beard', () => new THREE.SphereGeometry(0.08, 14, 10, 0, Math.PI * 2, Math.PI * 0.4, Math.PI * 0.6)), M.hair, [0, 0.05, 0.03], [0, 0, 0], [1.05, 1.2, 1]);
-    mesh(head, geo('mustache', () => new THREE.TorusGeometry(0.04, 0.01, 6, 12, Math.PI)), M.hair, [0, 0.05, 0.1], [0, 0, Math.PI]);
     mesh(head, geo('topknot', () => new THREE.SphereGeometry(0.05, 10, 8)), M.hair, [0, 0.21, -0.03]);
     mesh(head, geo('headband', () => new THREE.TorusGeometry(0.104, 0.014, 6, 24)), M.gold, [0, 0.14, 0], [Math.PI / 2 - 0.15, 0, 0]);
   } else if (look.head === 'bun') {
@@ -236,11 +220,12 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
     for (let i = 0; i < 6; i++) mesh(head, geo('spike', () => new THREE.ConeGeometry(0.022, 0.13, 5)), M.hair, [0, 0.2 - i * 0.005, 0.06 - i * 0.04], [-0.4 - i * 0.18, 0, 0]);
     mesh(head, geo('circlet', () => new THREE.TorusGeometry(0.104, 0.01, 6, 24)), M.glow, [0, 0.13, 0], [Math.PI / 2 - 0.1, 0, 0]).castShadow = false;
   } else if (look.head === 'hood') {
-    mesh(head, geo('hood', () => new THREE.SphereGeometry(0.135, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62)), M.cloth, [0, 0.085, -0.02], [-0.2, 0, 0], [1, 1.15, 1.1]);
+    // Hood open at the front so the face shows.
+    mesh(head, geo('hood', () => new THREE.SphereGeometry(0.128, 24, 16, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.66)), M.cloth, [0, 0.09, -0.012], [-0.12, 0, 0], [1, 1.12, 1.08]);
     mesh(head, geo('hoodTip', () => new THREE.ConeGeometry(0.08, 0.2, 10)), M.cloth, [0, 0.12, -0.13], [-2.0, 0, 0]);
   }
   if (look.mask) {
-    mesh(head, geo('mask', () => new THREE.SphereGeometry(0.1, 18, 10, -Math.PI * 0.4, Math.PI * 0.8, Math.PI * 0.42, Math.PI * 0.35)), M.gold, [0, 0.06, 0.02], [0, 0, 0], [0.95, 1, 1.02]);
+    mesh(head, geo('mask', () => new THREE.SphereGeometry(0.1, 18, 10, Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.42, Math.PI * 0.35)), M.gold, [0, 0.06, 0.012], [0, 0, 0], [0.98, 1, 1.12]);
   }
 
   // Necklace
@@ -249,30 +234,23 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
 
   // Armour styles
   if (look.armor === 'plate') {
-    mesh(chest, geo('plate', () => new THREE.SphereGeometry(0.24, 22, 14, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.18, Math.PI * 0.42)), M.gold, [0, 0.14, -0.01], [0, 0, 0], [b, 1, 0.72 * b]);
-    mesh(chest, geo('plateSun', () => new THREE.CircleGeometry(0.04, 18)), M.glow, [0, 0.2, 0.172 * b]).castShadow = false;
+    buildCuirass(chest, M, b).userData.owned = true;
+    mesh(chest, geo('plateSun', () => new THREE.CircleGeometry(0.035, 18)), M.glow, [0, 0.16, 0.162 * b]).castShadow = false;
   } else {
-    const strap = mesh(chest, geo('strap', () => new THREE.BoxGeometry(0.06, 0.52, 0.02)), M.leather, [0, 0.16, 0], [0, 0, 0.62]);
-    strap.scale.set(1, 1, 1);
-    for (const z of [0.155, -0.155]) {
-      const s = strap.clone(); s.position.set(0, 0.16, z * b); chest.add(s);
-    }
-    chest.remove(strap);
+    // Cross-body leather baldric, front and back.
+    for (const z of [1, -1]) mesh(chest, geo('strap', () => new THREE.BoxGeometry(0.055, 0.56, 0.012)), M.leather, [0, 0.15, z * 0.158 * b], [z * -0.12, 0, 0.62]);
   }
 
   // Arms
   const arm = (side) => {
     const sx = side === 'L' ? 1 : -1;
     const sh = joint(chest, 'sh' + side, [sx * 0.215 * b, 0.25, 0], rig);
-    mesh(sh, geo('deltoid', () => new THREE.SphereGeometry(0.068, 12, 10)), M.skin, [0, -0.02, 0], [0, 0, 0], [b, b, b]);
-    mesh(sh, geo('upperArm', () => new THREE.CapsuleGeometry(0.052, 0.2, 4, 10)), M.skin, [0, -0.14, 0], [0, 0, 0], [b, 1, b]);
     mesh(sh, geo('pauldron', () => new THREE.SphereGeometry(0.085, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.45)), M.gold, [sx * 0.012, 0.0, 0], [0, 0, sx * -0.35], [b, b, b]);
-    mesh(sh, geo('armlet', () => new THREE.TorusGeometry(0.055, 0.011, 6, 16)), M.glow, [0, -0.17, 0], [Math.PI / 2, 0, 0], [b, b, 1]).castShadow = false;
+    mesh(sh, geo('armlet', () => new THREE.TorusGeometry(0.06, 0.009, 6, 16)), M.glow, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]).castShadow = false;
     const el = joint(sh, 'el' + side, [0, -0.29, 0], rig);
-    mesh(el, geo('forearm', () => new THREE.CapsuleGeometry(0.043, 0.19, 4, 10)), M.skin, [0, -0.13, 0], [0, 0, 0], [b, 1, b]);
     mesh(el, geo('bracer', () => new THREE.CylinderGeometry(0.052, 0.047, 0.13, 12)), M.gold, [0, -0.16, 0], [0, 0, 0], [b, 1, b]);
     const ha = joint(el, 'ha' + side, [0, -0.27, 0], rig);
-    mesh(ha, geo('fist', () => new THREE.BoxGeometry(0.075, 0.09, 0.085)), M.skin, [0, -0.03, 0.01], [0, 0, 0], [b, 1, b]);
+    buildFist(ha, M, side, b);
   };
   arm('L'); arm('R');
 
@@ -280,13 +258,11 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   const leg = (side) => {
     const sx = side === 'L' ? 1 : -1;
     const th = joint(hips, 'th' + side, [sx * 0.1 * b, -0.04, 0], rig);
-    mesh(th, geo('thigh', () => new THREE.CapsuleGeometry(0.07, 0.3, 4, 10)), M.cloth, [0, -0.22, 0], [0, 0, 0], [b, 1, b]);
     const kn = joint(th, 'kn' + side, [0, -0.45, 0], rig);
     mesh(kn, geo('kneeCap', () => new THREE.SphereGeometry(0.05, 10, 8)), M.gold, [0, 0, 0.03], [0, 0, 0], [b, b, b]);
-    mesh(kn, geo('shin', () => new THREE.CapsuleGeometry(0.052, 0.3, 4, 10)), M.skin, [0, -0.2, 0], [0, 0, 0], [b, 1, b]);
     mesh(kn, geo('greave', () => new THREE.CylinderGeometry(0.06, 0.052, 0.22, 12)), M.gold, [0, -0.25, 0.005], [0, 0, 0], [b, 1, b]);
     const ft = joint(kn, 'ft' + side, [0, -0.44, 0], rig);
-    mesh(ft, geo('foot', () => new THREE.BoxGeometry(0.09, 0.06, 0.22)), M.leather, [0, -0.025, 0.05], [0, 0, 0], [b, 1, 1]);
+    buildFoot(ft, M, b);
     mesh(ft, geo('anklet', () => new THREE.TorusGeometry(0.05, 0.008, 6, 14)), M.glow, [0, 0.02, 0], [Math.PI / 2, 0, 0]).castShadow = false;
   };
   leg('L'); leg('R');
@@ -296,7 +272,7 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
     const w = look.cape === 'scarf' ? 0.2 : 0.42 * b, h = look.cape === 'scarf' ? 0.8 : 0.95;
     const cg = new THREE.PlaneGeometry(w, h, 4, 12);
     cg.translate(0, -h / 2, 0);
-    const cape = mesh(chest, cg, look.cape === 'scarf' ? M.cloth2 : M.cloth, [look.cape === 'scarf' ? 0.08 : 0, 0.32, -0.13 * b]);
+    const cape = mesh(chest, cg, look.cape === 'scarf' ? M.cloth2 : M.cloth, [look.cape === 'scarf' ? 0.08 : 0, 0.3, -0.158 * b]);
     cape.userData.rest = Float32Array.from(cg.attributes.position.array);
     cape.userData.h = h;
     rig.cape = cape;
@@ -334,9 +310,15 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   for (const k of ['cape', 'flap', 'plume']) if (rig[k]) rig[k].userData.keep = true;
   for (const n of JOINTS) mergeChildren(rig[n], true);
 
+  // Smooth skinned body (torso, neck, arms, legs) bound to the joints in rest pose.
+  const skinned = buildSkinnedBody(rig, M, b, look);
+  body.add(skinned);
+  bindBody(skinned, rig);
+  rig.skinned = skinned;
+
   root.scale.setScalar(def.scale || 1);
   // Collect body materials for hit flashes.
-  const flashMats = [...new Set(Object.values(M).filter((m) => m && m.isMaterial && m !== M.glow && m !== M.eye))];
+  const flashMats = [...new Set(Object.values(M).filter((m) => m && m.isMaterial && m !== M.glow && m !== M.eye && m !== M.pupil))];
   flashMats.forEach((m) => { m.emissive = m.emissive || new THREE.Color(0); m.userData.baseEm = m.emissive.clone(); m.userData.baseEI = m.emissiveIntensity; });
 
   const joints = JOINTS.map((n) => rig[n]);
@@ -358,6 +340,7 @@ export function animateCloth(model, t, speed, lean) {
     pos.needsUpdate = true;
     cape.geometry.computeVertexNormals();
   }
+  animateFace(model, t);
   if (model.rig.flap) model.rig.flap.rotation.x = -0.08 - Math.min(0.9, speed * 0.25) + Math.sin(t * 4) * 0.05;
   if (model.rig.plume) model.rig.plume.rotation.x = -2.2 + Math.sin(t * 3) * 0.1 - speed * 0.1;
   if (model.rig.spinners) for (const s of model.rig.spinners) s.rotation.z += 0.05 + speed * 0.05;

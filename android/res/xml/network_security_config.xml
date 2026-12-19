@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The game makes no internet requests: all assets ship inside the app and the
+     Wi-Fi battle uses raw sockets on the local network. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

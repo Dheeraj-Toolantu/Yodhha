@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildFighterModel, animateCloth } from './model.js';
+import { makeRng } from './net.js';
 import { buildPoseSet, blend, JOINTS, POSE_SIZE } from './anim.js';
 import { Trail } from './fx.js';
 
@@ -525,7 +526,7 @@ const ULT = {
     }
     if (fr >= s + 10 && fr <= s + 52 && (fr - s) % 3 === 0) {
       const k = (fr - s - 10) / 3; const last = fr >= s + 51;
-      const tp = opp.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.6, 0, (Math.random() - 0.5) * 2.6).add(opp.vel.clone().multiplyScalar(0.25)));
+      const tp = opp.pos.clone().add(new THREE.Vector3((m.rng() - 0.5) * 2.6, 0, (m.rng() - 0.5) * 2.6).add(opp.vel.clone().multiplyScalar(0.25)));
       const start = tp.clone().add(new THREE.Vector3(-1.5, 13, 0));
       const vel = tp.clone().sub(start).normalize().multiplyScalar(30);
       m.addProjectile(f, { type: 'rainArrow', damage: last ? 5 : 2.4, knock: last ? 'down' : 'light', lift: 5, push: 2, hitstun: 26, blockstun: 10, guardDmg: 6, power: 2, ult: true, life: 60 }, start, vel);
@@ -578,7 +579,7 @@ const ULT = {
     const k = fr - s - 16;
     if (k >= 0 && k % 5 === 0 && f.ultStep < 9) {
       f.ultStep++;
-      const a = Math.random() * Math.PI * 2;
+      const a = m.rng() * Math.PI * 2;
       const old = f.pos.clone();
       f.pos.set(opp.pos.x + Math.cos(a) * 1.2, 0, opp.pos.z + Math.sin(a) * 1.2); f.faceOpp(opp, 1); f.trail.pts.length = 0;
       for (let i = 0; i < 6; i++) f.g.fx.trailPuff(old.clone().lerp(f.pos, i / 6).setY(1), f.accent, 0.35, 0.3, 0.2);
@@ -686,6 +687,7 @@ const ULT = {
 export class Match {
   constructor(game, cfg) {
     this.g = game; this.cfg = cfg;
+    this.rng = makeRng(cfg.seed ?? (Math.random() * 2 ** 31) | 0);
     this.radius = 8.5;
     this.fighters = [
       new Fighter(game, cfg.p1.def, 0, cfg.p1.skin, cfg.p1.opts),
@@ -861,7 +863,7 @@ export class Match {
     } else {
       def.setState('hitstun'); def.stunT = hit.hitstun || 16;
       def.vel.set(dir.x * (hit.push || 1.5), 0, dir.z * (hit.push || 1.5));
-      def.react = Math.random() < 0.5 ? 'hitH' : 'hitB';
+      def.react = this.rng() < 0.5 ? 'hitH' : 'hitB';
     }
     def.faceOpp(att, 1);
     att.hitDone = true;
