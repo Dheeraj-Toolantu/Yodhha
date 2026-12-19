@@ -257,6 +257,7 @@ class Game {
     const t = this.save.settings.touch;
     const want = this.screen === 'hud' && (t === 'on' || (t === 'auto' && isTouch));
     $('#touch').classList.toggle('show', want);
+    if (!want) this.input.releaseTouch?.();
   }
   openSettings() { this.overlay('settings'); }
 
