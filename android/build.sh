@@ -47,6 +47,7 @@ cp "$ROOT"/src/*.js "$W/src/"
 cp "$C/three/package/build/three.module.js" "$W/vendor/three/build/"
 for d in postprocessing shaders environments utils; do cp -r "$C/three/package/examples/jsm/$d" "$W/vendor/three/examples/jsm/"; done
 cp "$C"/fonts/*.woff2 "$C/fonts/fonts.css" "$W/fonts/"
+cp "$ROOT/manifest.webmanifest" "$W/" && mkdir -p "$W/icons" && cp "$ROOT"/icons/*.png "$W/icons/"
 # Point the page at the bundled copies instead of the CDN.
 sed -e 's#https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js#./vendor/three/build/three.module.js#' \
     -e 's#https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/#./vendor/three/examples/jsm/#' \

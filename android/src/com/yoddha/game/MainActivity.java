@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
             MIME.put("html", "text/html"); MIME.put("js", "text/javascript"); MIME.put("mjs", "text/javascript");
             MIME.put("css", "text/css"); MIME.put("json", "application/json"); MIME.put("png", "image/png");
             MIME.put("jpg", "image/jpeg"); MIME.put("svg", "image/svg+xml"); MIME.put("woff2", "font/woff2");
-            MIME.put("woff", "font/woff"); MIME.put("ttf", "font/ttf"); MIME.put("webp", "image/webp");
+            MIME.put("woff", "font/woff"); MIME.put("webmanifest", "application/manifest+json"); MIME.put("ttf", "font/ttf"); MIME.put("webp", "image/webp");
         }
         AssetClient(AssetManager a) { assets = a; }
 
