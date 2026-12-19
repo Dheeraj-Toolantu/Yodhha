@@ -68,6 +68,8 @@ export function makeMaterials(colors, skin) {
     cloth: std({ color: c.cloth, roughness: 0.82, side: THREE.DoubleSide }),
     cloth2: std({ color: c.cloth2, roughness: 0.78, side: THREE.DoubleSide }),
     gold: std({ color: c.metal, roughness: 0.25, metalness: 1 }),
+    trim: std({ color: c.trim ?? c.metal, roughness: 0.28, metalness: 1 }),
+    pants: std({ color: c.pants ?? c.cloth, roughness: 0.86 }),
     leather: std({ color: 0x3a2416, roughness: 0.7, metalness: 0.05 }),
     hair: std({ color: c.hair, map: hairTexture(), roughness: 0.55, metalness: 0.05 }),
     steel: std({ color: 0xdfe4ec, roughness: 0.14, metalness: 1 }),
@@ -83,7 +85,22 @@ function buildWeapon(type, M, side) {
   const tip = new THREE.Object3D(); const base = new THREE.Object3D();
   g.add(tip); g.add(base);
   // Weapons point along the hand's -Y, tilted slightly forward (+Z).
-  if (type === 'sword' || type === 'dagger') {
+  if (type === 'talwar') {
+    // Curved Indian sabre: disc pommel, knuckle guard, broad curved blade.
+    const len = 0.88, curve = 0.3;
+    const hilt = new THREE.Group(); g.add(hilt);
+    hilt.rotation.x = -0.35 * Math.PI;
+    mesh(hilt, geo('tGrip', () => new THREE.CylinderGeometry(0.017, 0.02, 0.13, 10)), M.leather, [0, 0, 0]);
+    mesh(hilt, geo('tGuard', () => new THREE.BoxGeometry(0.15, 0.022, 0.035)), M.trim, [0, 0.075, 0]);
+    mesh(hilt, geo('tQuill', () => new THREE.SphereGeometry(0.016, 8, 6)), M.trim, [0.075, 0.075, 0]);
+    mesh(hilt, geo('tQuill', () => new THREE.SphereGeometry(0.016, 8, 6)), M.trim, [-0.075, 0.075, 0]);
+    mesh(hilt, geo('tPommel', () => new THREE.CylinderGeometry(0.038, 0.038, 0.012, 16)), M.trim, [0, -0.075, 0]);
+    mesh(hilt, geo('tKnuckle', () => new THREE.TorusGeometry(0.075, 0.006, 5, 16, Math.PI)), M.trim, [0, 0, 0.012], [0, Math.PI / 2, -Math.PI / 2], [1, 1, 1]);
+    const bl = mesh(hilt, geo('tBlade', () => bladeGeo(len, 0.062, curve, 0)), M.steel, [0, 0.085, 0]);
+    bl.rotation.y = Math.PI / 2;
+    hilt.add(tip); tip.position.set(0, 0.085 + len, curve * len * 0.85);
+    hilt.add(base); base.position.set(0, 0.12, 0);
+  } else if (type === 'sword' || type === 'dagger') {
     const len = type === 'sword' ? 0.82 : 0.42;
     const hilt = new THREE.Group(); g.add(hilt);
     hilt.rotation.x = -0.35 * Math.PI;
@@ -167,7 +184,7 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   if (opts.shadow) {
     // Shadow clone / boss variant: dark translucent body with glowing edges.
     const dark = std({ color: 0x1a1024, roughness: 0.3, metalness: 0.6, emissive: def.colors.accent, emissiveIntensity: 0.12, transparent: opts.alpha != null, opacity: opts.alpha ?? 1 });
-    for (const k of ['skin', 'cloth', 'cloth2', 'gold', 'leather', 'hair', 'steel', 'wood', 'lip', 'pupil']) M[k] = dark;
+    for (const k of ['skin', 'cloth', 'cloth2', 'gold', 'trim', 'pants', 'leather', 'hair', 'steel', 'wood', 'lip', 'pupil']) M[k] = dark;
     M.sclera = M.iris = M.eye;
     if (opts.alpha != null) { M.glow = M.glow.clone(); M.glow.transparent = true; M.glow.opacity = opts.alpha; }
   }
@@ -184,16 +201,38 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   const head = joint(neck, 'head', [0, 0.07, 0], rig);
 
   // Belt / waist sash
-  mesh(hips, geo('belt', () => new THREE.TorusGeometry(0.158, 0.03, 8, 28)), M.gold, [0, 0.05, 0], [Math.PI / 2, 0, 0], [b, 0.75 * b, 1]);
-  mesh(hips, geo('beltGem', () => new THREE.OctahedronGeometry(0.03)), M.glow, [0, 0.05, 0.125 * b]).castShadow = false;
+  const kit = look.kit === 'warrior';
+  if (kit) {
+    // Broad gold belt with a round medallion buckle.
+    mesh(hips, geo('beltWide', () => new THREE.CylinderGeometry(0.163, 0.168, 0.07, 32, 1, true)), M.trim, [0, 0.05, 0], [0, 0, 0], [b, 1, 0.76 * b]);
+    mesh(hips, geo('medal', () => new THREE.CylinderGeometry(0.042, 0.042, 0.014, 24)), M.trim, [0, 0.05, 0.13 * b], [Math.PI / 2, 0, 0]);
+    mesh(hips, geo('medalRing', () => new THREE.TorusGeometry(0.03, 0.005, 5, 20)), M.steel, [0, 0.05, 0.139 * b]);
+    mesh(hips, geo('medalGem', () => new THREE.CircleGeometry(0.014, 16)), M.glow, [0, 0.05, 0.1395 * b]).castShadow = false;
+  } else {
+    mesh(hips, geo('belt', () => new THREE.TorusGeometry(0.158, 0.03, 8, 28)), M.gold, [0, 0.05, 0], [Math.PI / 2, 0, 0], [b, 0.75 * b, 1]);
+    mesh(hips, geo('beltGem', () => new THREE.OctahedronGeometry(0.03)), M.glow, [0, 0.05, 0.125 * b]).castShadow = false;
+  }
 
   // Skirt (dhoti) and front flap
   const long = look.skirt === 'long';
   const skirtGeo = geo('skirt' + (long ? 'L' : 'S'), () => lathe(long ? [[0.165, 0.04], [0.19, -0.1], [0.25, -0.3], [0.29, -0.5], [0.3, -0.54]] : [[0.165, 0.04], [0.2, -0.1], [0.25, -0.26], [0.27, -0.3]], 26, 9, 0.06));
   mesh(hips, skirtGeo, M.cloth, [0, 0, 0], [0, 0, 0], [b, 1, 0.82 * b]);
-  const flapGeo = new THREE.PlaneGeometry(0.16, long ? 0.6 : 0.42, 1, 6);
-  flapGeo.translate(0, -(long ? 0.3 : 0.21), 0);
-  const flap = mesh(hips, flapGeo, M.cloth2, [0, 0.02, 0.16 * b]);
+  let flap;
+  if (kit) {
+    // Gold hem on the skirt and a pointed white front panel with a gold border.
+    mesh(hips, geo('hem', () => new THREE.TorusGeometry(0.268, 0.009, 6, 40)), M.trim, [0, -0.29, 0], [Math.PI / 2, 0, 0], [b, 0.82 * b, 1]);
+    const panel = (w, l) => { const s = new THREE.Shape(); s.moveTo(-w, 0); s.lineTo(w, 0); s.lineTo(w, -l * 0.8); s.lineTo(0, -l); s.lineTo(-w, -l * 0.8); s.closePath(); return new THREE.ShapeGeometry(s); };
+    flap = mesh(hips, panel(0.075, 0.4), M.cloth2, [0, 0.02, 0.165 * b]);
+    flap.material = M.cloth2;
+    const border = mesh(flap, panel(0.086, 0.43), M.trim, [0, 0.005, -0.003]);
+    const dia = new THREE.Shape(); dia.moveTo(0, 0.03); dia.lineTo(0.022, 0); dia.lineTo(0, -0.03); dia.lineTo(-0.022, 0); dia.closePath();
+    mesh(flap, new THREE.ShapeGeometry(dia), M.cloth, [0, -0.24, 0.002]);
+    border.castShadow = false;
+  } else {
+    const flapGeo = new THREE.PlaneGeometry(0.16, long ? 0.6 : 0.42, 1, 6);
+    flapGeo.translate(0, -(long ? 0.3 : 0.21), 0);
+    flap = mesh(hips, flapGeo, M.cloth2, [0, 0.02, 0.16 * b]);
+  }
   rig.flap = flap;
 
   buildHead(head, M, look, rig);
@@ -210,6 +249,15 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
     mesh(head, geo('bun', () => new THREE.SphereGeometry(0.055, 12, 10)), M.hair, [0, 0.19, -0.07]);
     mesh(head, geo('bunRing', () => new THREE.TorusGeometry(0.04, 0.009, 6, 16)), M.gold, [0, 0.17, -0.06], [0.9, 0, 0]);
     mesh(head, geo('headwrap', () => new THREE.TorusGeometry(0.104, 0.016, 6, 24)), M.cloth, [0, 0.13, 0], [Math.PI / 2 - 0.1, 0, 0]);
+  } else if (look.head === 'turban') {
+    // Navy pagdi: crown, layered wraps tilted low at the front, gold trim and emblem, topknot.
+    mesh(head, geo('pagdiTop', () => new THREE.SphereGeometry(0.108, 26, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)), M.cloth, [0, 0.15, -0.008], [-0.12, 0, 0], [1.04, 0.62, 1.08]);
+    const wraps = [[0.138, 0.104, 0.024, -0.24, 0.05], [0.158, 0.106, 0.022, -0.16, -0.07], [0.176, 0.1, 0.02, -0.06, 0.06]];
+    wraps.forEach(([y, r, t, tx, tz], i) => mesh(head, geo('pagdiWrap' + i, () => new THREE.TorusGeometry(r, t, 8, 36)), M.cloth, [0, y, -0.004], [Math.PI / 2 + tx, tz, 0], [1, 1.08, 1]));
+    mesh(head, geo('pagdiBadge', () => new THREE.CylinderGeometry(0.02, 0.02, 0.008, 16)), M.trim, [0, 0.142, 0.134], [Math.PI / 2 - 0.3, 0, 0]);
+    mesh(head, geo('pagdiGem', () => new THREE.OctahedronGeometry(0.011)), M.glow, [0, 0.143, 0.141]).castShadow = false;
+    mesh(head, geo('topknot2', () => new THREE.SphereGeometry(0.04, 12, 10)), M.hair, [0, 0.235, -0.01], [0, 0, 0], [1, 0.9, 1]);
+    mesh(head, geo('knotRing', () => new THREE.TorusGeometry(0.032, 0.007, 6, 16)), M.trim, [0, 0.212, -0.01], [Math.PI / 2, 0, 0]);
   } else if (look.head === 'helm') {
     mesh(head, geo('helm', () => new THREE.SphereGeometry(0.122, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52)), M.gold, [0, 0.1, 0], [0, 0, 0], [0.95, 1.1, 1.05]);
     mesh(head, geo('helmCrest', () => new THREE.ConeGeometry(0.04, 0.2, 8)), M.gold, [0, 0.31, 0]);
@@ -229,13 +277,21 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   }
 
   // Necklace
-  mesh(chest, geo('necklace', () => new THREE.TorusGeometry(0.11, 0.012, 6, 24)), M.gold, [0, 0.3, 0.02], [Math.PI / 2 + 0.5, 0, 0], [b, 0.8, 1]);
-  mesh(chest, geo('pendant', () => new THREE.OctahedronGeometry(0.022)), M.glow, [0, 0.235, 0.115 * b]).castShadow = false;
+  if (!kit) {
+    mesh(chest, geo('necklace', () => new THREE.TorusGeometry(0.11, 0.012, 6, 24)), M.gold, [0, 0.3, 0.02], [Math.PI / 2 + 0.5, 0, 0], [b, 0.8, 1]);
+    mesh(chest, geo('pendant', () => new THREE.OctahedronGeometry(0.022)), M.glow, [0, 0.235, 0.115 * b]).castShadow = false;
+  }
 
   // Armour styles
   if (look.armor === 'plate') {
     buildCuirass(chest, M, b).userData.owned = true;
     mesh(chest, geo('plateSun', () => new THREE.CircleGeometry(0.035, 18)), M.glow, [0, 0.16, 0.162 * b]).castShadow = false;
+  } else if (look.armor === 'harness') {
+    // Leather sword harness: one diagonal strap in front, crossed straps on the back.
+    mesh(chest, geo('hStrap', () => new THREE.BoxGeometry(0.05, 0.58, 0.012)), M.leather, [0, 0.15, 0.162 * b], [-0.12, 0, 0.62]);
+    for (const r of [0.62, -0.62]) mesh(chest, geo('hStrap', () => new THREE.BoxGeometry(0.05, 0.58, 0.012)), M.leather, [0, 0.16, -0.158 * b], [0.12, 0, r]);
+    mesh(chest, geo('hBuckle', () => new THREE.CylinderGeometry(0.022, 0.022, 0.01, 16)), M.trim, [0.005, 0.16, 0.172 * b], [Math.PI / 2, 0, 0]);
+    mesh(chest, geo('hBuckleB', () => new THREE.CylinderGeometry(0.026, 0.026, 0.01, 16)), M.trim, [0, 0.16, -0.168 * b], [Math.PI / 2, 0, 0]);
   } else {
     // Cross-body leather baldric, front and back.
     for (const z of [1, -1]) mesh(chest, geo('strap', () => new THREE.BoxGeometry(0.055, 0.56, 0.012)), M.leather, [0, 0.15, z * 0.158 * b], [z * -0.12, 0, 0.62]);
@@ -245,10 +301,25 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   const arm = (side) => {
     const sx = side === 'L' ? 1 : -1;
     const sh = joint(chest, 'sh' + side, [sx * 0.215 * b, 0.25, 0], rig);
-    mesh(sh, geo('pauldron', () => new THREE.SphereGeometry(0.085, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.45)), M.gold, [sx * 0.012, 0.0, 0], [0, 0, sx * -0.35], [b, b, b]);
-    mesh(sh, geo('armlet', () => new THREE.TorusGeometry(0.06, 0.009, 6, 16)), M.glow, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]).castShadow = false;
+    if (kit) {
+      // Layered steel pauldron with gold rims, gold armband.
+      const p = new THREE.Group(); sh.add(p); p.position.set(sx * 0.014, 0.004, 0); p.rotation.set(0, 0, sx * -0.42); p.scale.set(b, 0.78 * b, 1.08 * b);
+      const capH = Math.cos(Math.PI * 0.42);
+      mesh(p, geo('pCap', () => new THREE.SphereGeometry(0.094, 18, 9, 0, Math.PI * 2, 0, Math.PI * 0.42)), M.steel);
+      mesh(p, geo('pRim', () => new THREE.TorusGeometry(0.094 * Math.sin(Math.PI * 0.42), 0.008, 6, 28)), M.trim, [0, 0.094 * capH, 0], [Math.PI / 2, 0, 0]);
+      mesh(p, geo('pLame', () => new THREE.CylinderGeometry(0.093, 0.1, 0.045, 24, 1, true, Math.PI * 0.15, Math.PI * 1.1)), M.steel, [sx * 0.006, -0.03, 0], [0, sx > 0 ? 0 : Math.PI, 0]);
+      mesh(p, geo('pBoss', () => new THREE.SphereGeometry(0.016, 10, 8)), M.trim, [0, 0.094, 0]);
+      mesh(sh, geo('armband', () => new THREE.TorusGeometry(0.06, 0.009, 6, 18)), M.trim, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]);
+    } else {
+      mesh(sh, geo('pauldron', () => new THREE.SphereGeometry(0.085, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.45)), M.gold, [sx * 0.012, 0.0, 0], [0, 0, sx * -0.35], [b, b, b]);
+      mesh(sh, geo('armlet', () => new THREE.TorusGeometry(0.06, 0.009, 6, 16)), M.glow, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]).castShadow = false;
+    }
     const el = joint(sh, 'el' + side, [0, -0.29, 0], rig);
-    mesh(el, geo('bracer', () => new THREE.CylinderGeometry(0.052, 0.047, 0.13, 12)), M.gold, [0, -0.16, 0], [0, 0, 0], [b, 1, b]);
+    if (kit) {
+      // Navy cloth bracers with gold rims.
+      mesh(el, geo('kBracer', () => new THREE.CylinderGeometry(0.053, 0.046, 0.14, 14)), M.cloth, [0, -0.165, 0], [0, 0, 0], [b, 1, b]);
+      for (const y of [-0.098, -0.232]) mesh(el, geo('kBracerRim', () => new THREE.TorusGeometry(0.05, 0.007, 6, 18)), M.trim, [0, y, 0], [Math.PI / 2, 0, 0], [b * (y < -0.2 ? 0.94 : 1.05), b * (y < -0.2 ? 0.94 : 1.05), 1]);
+    } else mesh(el, geo('bracer', () => new THREE.CylinderGeometry(0.052, 0.047, 0.13, 12)), M.gold, [0, -0.16, 0], [0, 0, 0], [b, 1, b]);
     const ha = joint(el, 'ha' + side, [0, -0.27, 0], rig);
     buildFist(ha, M, side, b);
   };
@@ -259,8 +330,16 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
     const sx = side === 'L' ? 1 : -1;
     const th = joint(hips, 'th' + side, [sx * 0.1 * b, -0.04, 0], rig);
     const kn = joint(th, 'kn' + side, [0, -0.45, 0], rig);
-    mesh(kn, geo('kneeCap', () => new THREE.SphereGeometry(0.05, 10, 8)), M.gold, [0, 0, 0.03], [0, 0, 0], [b, b, b]);
-    mesh(kn, geo('greave', () => new THREE.CylinderGeometry(0.06, 0.052, 0.22, 12)), M.gold, [0, -0.25, 0.005], [0, 0, 0], [b, 1, b]);
+    if (kit) {
+      // Round steel knee guard with gold rim; steel greave banded in gold.
+      mesh(kn, geo('kGuard', () => new THREE.SphereGeometry(0.058, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), M.steel, [0, 0.005, 0.03], [Math.PI / 2, 0, 0], [b, b, 0.75 * b]);
+      mesh(kn, geo('kGuardRim', () => new THREE.TorusGeometry(0.057, 0.007, 6, 22)), M.trim, [0, 0.005, 0.03], [0, 0, 0], [b, b, b]);
+      mesh(kn, geo('kGreave', () => new THREE.CylinderGeometry(0.061, 0.052, 0.24, 16)), M.steel, [0, -0.25, 0.004], [0, 0, 0], [b, 1, b]);
+      for (const [y, r] of [[-0.135, 1.04], [-0.25, 0.98], [-0.365, 0.9]]) mesh(kn, geo('kGreaveBand', () => new THREE.TorusGeometry(0.058, 0.007, 6, 22)), M.trim, [0, y, 0.004], [Math.PI / 2, 0, 0], [b * r, b * r, 1]);
+    } else {
+      mesh(kn, geo('kneeCap', () => new THREE.SphereGeometry(0.05, 10, 8)), M.gold, [0, 0, 0.03], [0, 0, 0], [b, b, b]);
+      mesh(kn, geo('greave', () => new THREE.CylinderGeometry(0.06, 0.052, 0.22, 12)), M.gold, [0, -0.25, 0.005], [0, 0, 0], [b, 1, b]);
+    }
     const ft = joint(kn, 'ft' + side, [0, -0.44, 0], rig);
     buildFoot(ft, M, b);
     mesh(ft, geo('anklet', () => new THREE.TorusGeometry(0.05, 0.008, 6, 14)), M.glow, [0, 0.02, 0], [Math.PI / 2, 0, 0]).castShadow = false;
