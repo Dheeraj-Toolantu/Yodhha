@@ -46,6 +46,8 @@ Internet battles work in the browser and in the app. Wi-Fi battles without inter
 3. The other types the code under **Join with code** and taps **Join**.
 4. Both pick a warrior, the host picks the arena, and both tap **Ready!** The room shows your ping.
 
+Tap 😊 (in the room, or next to Pause during the fight) to send an emoji; it pops up over your warrior on both screens.
+
 The fight runs directly between the two devices over a WebRTC data channel, with the same lockstep netcode as Wi-Fi battles. The input delay is picked from the measured ping (up to 12 frames), so it stays smooth on normal home and mobile connections. The public PeerJS server (0.peerjs.com) only introduces the two players; no account is needed. A few strict networks (some offices, some mobile carriers) block direct connections; then the join times out with a message, and another network usually works. Options in the page URL:
 
 - `?peerhost=example.com&peerport=443&peerpath=/` – use your own PeerJS server (`npx peer --port 9000`), add `&peersecure=0` for plain HTTP.
@@ -72,7 +74,8 @@ How it works: both phones run the same fixed-step simulation in lockstep. Each p
 | Modes | Story (Chapter I, 5 stages with a boss), Quick fight vs CPU (4 difficulties), Versus (2 players on one device), Training (10-step interactive tutorial), Practice (dummy settings, infinite meters, move list). |
 | Progression | Warrior level, per-fighter mastery that unlocks colours (nothing for sale), 8 achievements, match stats. Saved in the browser's local storage. |
 | Characters | Anatomical human bodies: one smooth skinned mesh per fighter (chest, abs, shoulders, biceps, calves) that bends at the joints, sculpted heads with jaw, cheekbones, nose, lips and ears, real eyes that blink, eyebrows, tapered hairlines and beards, closed fists with fingers, bare feet in sandals. |
-| Multiplayer | Internet battles with room codes (WebRTC, browser or app) and Wi-Fi battles between two Android phones, both with lockstep netcode and desync repair; plus Versus on one device. |
+| Sound | Synthesised music with its own theme for each arena (war drums and shehnai, tabla and bansuri, pakhawaj and santoor), arena ambience (wind and fire, crickets and temple bells, rain and thunder) and footsteps on each surface. |
+| Multiplayer | Internet battles with room codes and emoji chat (WebRTC, browser or app) and Wi-Fi battles between two Android phones, both with lockstep netcode and desync repair; plus Versus on one device. |
 | Controls | Touch (floating stick + buttons, adjustable size and opacity), keyboard for two players, gamepads. |
 | Settings | Music/effects volume, graphics quality (low/medium/high), camera shake and flashes, touch layout, round time, rounds to win. |
 

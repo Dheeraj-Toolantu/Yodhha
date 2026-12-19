@@ -216,6 +216,14 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
 #olCodeBox[hidden]{display:none}
 #olCode{font-size:34px;letter-spacing:.22em;color:#ffd98a;font-family:ui-monospace,Menlo,monospace;flex:1}
 #olCodeIn{text-transform:uppercase;letter-spacing:.2em;font-family:ui-monospace,Menlo,monospace}
+#emoBtn{pointer-events:auto;position:absolute;left:calc(50% + 62px);top:calc(max(10px,env(safe-area-inset-top)) + clamp(58px,9vw,78px));border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.4);border-radius:6px;padding:0 8px;font-size:18px;line-height:24px}
+#emoBar{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + clamp(90px,13vw,112px));display:flex;gap:4px;padding:6px;border-radius:10px;background:rgba(10,5,14,.85);border:1px solid rgba(242,193,78,.4);z-index:70;pointer-events:auto;touch-action:manipulation}
+#emoBar[hidden]{display:none}
+#emoBar button{font-size:26px;line-height:1;width:44px;height:44px;border:0;border-radius:8px;background:rgba(255,255,255,.06)}
+#emoBar button:active{background:rgba(255,200,120,.3);transform:scale(.92)}
+.emo{position:fixed;z-index:65;pointer-events:none;font-size:46px;line-height:1;transform:translate(-50%,-100%);filter:drop-shadow(0 3px 6px rgba(0,0,0,.6));animation:emoIn .25s ease-out}
+.emo b{display:block;font:700 12px Rajdhani,sans-serif;color:#fff;text-align:center;text-shadow:0 1px 2px #000;letter-spacing:.06em}
+@keyframes emoIn{from{transform:translate(-50%,-60%) scale(.3);opacity:0}}
 #netWait{position:fixed;top:30%;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:6px;background:rgba(0,0,0,.65);color:#ffe7a8;font-weight:700;letter-spacing:.06em;display:none;z-index:60}
 #netWait.show{display:block}
 #rotate{align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:12px;background:rgba(8,4,10,.92);z-index:20}
@@ -306,6 +314,7 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
   </div>
   <div class="combo l" id="c0"></div><div class="combo r" id="c1"></div>
   <button id="pausebtn">Pause</button>
+  <button id="emoBtn" class="emoToggle" hidden aria-label="Send emoji">😊</button>
 </section>
 
 <div class="tut" id="tut"><div class="st" id="tutStep"></div><div class="tx" id="tutText"></div><div class="prog"><i id="tutProg"></i></div><button id="tutSkip">Skip</button></div>
@@ -354,12 +363,14 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
     <div class="row" style="justify-content:flex-start"><button class="btn" id="olSkin">Colours</button>
       <label class="olRow" style="margin:0">Arena <select id="olArena"></select></label></div>
     <h3>Rival</h3><p id="olRival"></p>
+    <div class="row" style="justify-content:flex-start"><button class="btn emoToggle" id="olEmo" hidden>😊 Emoji</button></div>
     <div class="row"><button class="btn main" id="olReady">Ready!</button><button class="btn" id="olLeave">Leave room</button></div>
   </div>
   <p class="note" id="olStatus"></p>
   <div class="row"><button class="btn" id="olBack">Back to menu</button></div>
 </div></section>
 
+<div id="emoBar" hidden></div>
 <div id="netWait">Waiting for your rival…</div>
 
 <section id="pause" class="screen overlay"><div class="panel">

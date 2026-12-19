@@ -332,7 +332,7 @@ export class Arena {
       if (Math.random() < 0.6) fx.smoke.emit(rand(-10, 10), 0.03, rand(-10, 10), 0, 0.3, 0, 0.12, 0.7, 0.75, 0.8, 0.35, 0.25, 0, 0, 1.5);
       this.lightning -= dt;
       const fl = this.sky.material.uniforms.flash;
-      if (this.lightning < 0) { this.lightning = rand(5, 12); this.bolt = 0.35; setTimeout(() => this.audio?.play('boom', 1), 300 + Math.random() * 700); }
+      if (this.lightning < 0) { this.lightning = rand(5, 12); this.bolt = 0.35; setTimeout(() => this.audio?.thunder(), 300 + Math.random() * 700); }
       if (this.bolt > 0) { this.bolt -= dt; const k = Math.max(0, this.bolt) / 0.35 * (Math.random() < 0.6 ? 1 : 0.3); fl.value = k * 0.7; this.hemi.intensity = 0.9 + k * 4; } else { fl.value = 0; this.hemi.intensity = 0.9; }
     }
   }

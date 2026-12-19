@@ -11,7 +11,7 @@ import { AudioEngine } from './audio.js';
 import { Input } from './input.js';
 import { AI, dummyInput } from './ai.js';
 import { Match, Fighter } from './combat.js';
-import { Net, unpackInput } from './net.js';
+import { Net, unpackInput, EMOJI } from './net.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -178,6 +178,35 @@ class Game {
   emit(type, data) { for (const l of this.listeners) l(type, data); this.trackAch(type, data); }
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   slowmo(scale, sec) { this.timeScale = scale; this.slowT = sec; }
+  // Emoji bubble that floats above a fighter's head for a few seconds.
+  showEmoji(idx, ch, who) {
+    const f = this.match?.fighters[idx]; if (!f) return;
+    (this.emos ||= []).filter((x) => x.idx === idx).forEach((x) => (x.t = 9));
+    const el = document.createElement('div'); el.className = 'emo'; el.innerHTML = `${ch}<b></b>`; el.querySelector('b').textContent = who;
+    document.body.appendChild(el);
+    this.emos.push({ el, idx, t: 0 });
+    this.audio.play('ui');
+    this.updateEmojis(0);
+  }
+  updateEmojis(dt) {
+    if (!this.emos?.length) return;
+    this.emos = this.emos.filter((x) => {
+      x.t += dt;
+      const f = this.match?.fighters[x.idx];
+      if (!f || x.t > 2.6) { x.el.remove(); return false; }
+      const v = f.pos.clone().setY(f.pos.y + 2.5 * (f.def.scale || 1) + x.t * 0.12).project(this.camera);
+      x.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px'; x.el.style.top = Math.max(150, (1 - v.y) / 2 * innerHeight) + 'px';
+      x.el.style.opacity = x.t > 2.1 ? String(Math.max(0, (2.6 - x.t) / 0.5)) : '';
+      return true;
+    });
+  }
+  bindEmoji() {
+    const bar = $('#emoBar');
+    bar.innerHTML = EMOJI.map((e, i) => `<button data-i="${i}">${e}</button>`).join('');
+    bar.querySelectorAll('button').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); if (this.net.sendEmoji(+b.dataset.i)) bar.hidden = true; }));
+    document.querySelectorAll('.emoToggle').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); this.audio.play('ui'); bar.hidden = !bar.hidden; }));
+    document.addEventListener('pointerdown', (e) => { if (!bar.hidden && !bar.contains(e.target) && !e.target.closest('.emoToggle')) bar.hidden = true; });
+  }
   popText(text, idx, color) {
     const f = this.match?.fighters[idx]; if (!f) return;
     const v = f.pos.clone().setY(f.pos.y + 2.2 * (f.def.scale || 1)).project(this.camera);
@@ -212,6 +241,7 @@ class Game {
     this.bindFullscreen();
     $$('[data-back]').forEach((b) => (b.onclick = () => { this.audio.play('ui'); this.toMenu(); }));
     $$('[data-close]').forEach((b) => (b.onclick = () => { this.audio.play('ui'); b.closest('.screen').classList.remove('show'); if (b.closest('#settings')) this.applySettings(true); }));
+    this.bindEmoji();
     $('#pausebtn').onclick = () => this.togglePause(true);
     $('#resume').onclick = () => this.togglePause(false);
     $('#pMoves').onclick = () => this.showMoves(this.match?.fighters[0].def);
@@ -265,6 +295,7 @@ class Game {
     if (this.arena && this.arena.id === id) return;
     if (this.arena) this.arena.dispose();
     this.arena = new Arena(this.scene, id, this.q, this.audio);
+    this.audio.setAmbience(id);
     this.scene.environmentIntensity = { rann: 0.3, temple: 0.22, ghats: 0.16 }[id] ?? 0.3;
     this.fx.dustAlpha = id === 'ghats' ? 0.14 : id === 'temple' ? 0.22 : 0.34;
   }
@@ -443,12 +474,15 @@ class Game {
     if (cfg.mode === 'practice') { $('#pracMode').value = 'stand'; $('#pracInf').checked = true; }
     $('#tut').classList.toggle('show', cfg.mode === 'tutorial');
     this.ghost = [1, 1];
-    this.audio.setMusic('fight');
+    this.audio.setMusic('fight', this.arena?.id);
+    $('#emoBtn').hidden = !cfg.online; $('#emoBar').hidden = true;
     this.updateTouchVisibility();
     this.acc = 0;
   }
   endMatchCleanup() {
     if (this.match) { this.match.dispose(); this.match = null; }
+    (this.emos || []).forEach((x) => x.el.remove()); this.emos = [];
+    $('#emoBtn').hidden = true; $('#emoBar').hidden = true;
     this.fx.clear();
     $('#prac').classList.remove('show'); $('#tut').classList.remove('show');
     $('#super').classList.remove('on');
@@ -819,6 +853,7 @@ class Game {
     this.cam.update(this.paused ? 0 : dt);
     this.updateHUD();
     this.composer.render();
+    this.updateEmojis(dt);
   }
 
   async boot() {
