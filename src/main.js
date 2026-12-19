@@ -12,6 +12,7 @@ import { AudioEngine } from './audio.js';
 import { Input } from './input.js';
 import { AI, dummyInput } from './ai.js';
 import { Match, Fighter, VICTORY_NAMES } from './combat.js';
+import { RIM } from './model.js';
 import { Net, unpackInput, EMOJI } from './net.js';
 
 const $ = (s) => document.querySelector(s);
@@ -199,6 +200,7 @@ class Game {
   applyGrade() {
     const g = this.arena?.grade || {};
     this.renderer.toneMappingExposure = g.exposure ?? 1.15;
+    const rim = this.arena?.rim || {}; RIM.rimColor.value.set(rim.color ?? 0xbfd4ff); RIM.rimStrength.value = rim.strength ?? 0.2;
     if (!this.grade) return;
     const u = this.grade.uniforms;
     u.contrast.value = g.contrast ?? 1.1; u.sat.value = g.sat ?? 1.06;
