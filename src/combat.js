@@ -15,6 +15,8 @@ const blankInput = () => ({ mx: 0, mz: 0, light: false, heavy: false, block: fal
 const angTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 function wrapAng(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
 
+export const VICTORY_NAMES = { dhanurdhar: 'Arrow to the Heavens', vajra: 'Earthshaker Roar', twinblade: 'Crossed Lightning', suryaveer: 'Salute to Surya', vayurakshak: 'Eye of the Storm', chhayaketu: 'Shadow Veil' };
+
 export class Fighter {
   constructor(game, def, idx, skin = 0, opts = {}) {
     this.g = game; this.def = def; this.idx = idx; this.opts = opts;
@@ -66,6 +68,10 @@ export class Fighter {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
     this.marker = new THREE.Mesh(geo, mat); this.marker.renderOrder = 2;
     this.g.scene.add(this.marker);
+    // Player colour: weapon trails, impacts and the hit flash on the opponent all use it,
+    // so it is always clear whose attack landed.
+    this.pcol = color; this.flashC = new THREE.Color(color).lerp(WHITE, 0.3);
+    this.trail.mat.uniforms.uColor.value.set(color).lerp(new THREE.Color(this.accent), 0.25);
   }
   dispose() {
     const free = (mdl) => {
@@ -390,8 +396,60 @@ export class Fighter {
   }
 
   // ------------------------------------------------------------------ animation
+  // Signature victory: a short flourish, then the warrior's own pose (visual only; this.vic is not synced).
+  victoryPose(dt) {
+    const P = this.poses, fx = this.g.fx, id = this.def.id, ac = this.accent;
+    const v = this.vic ||= { t: 0, done: {} };
+    const t = (v.t += dt), once = (k, at) => (t >= at && !v.done[k] ? (v.done[k] = true) : false);
+    const hold = P['vic_' + id] || (this.idx % 2 ? P.victory2 : P.victory);
+    const at = (h) => V.copy(this.pos).setY(h * (this.def.scale || 1));
+    v.lift = 0; v.spin = 0; v.hide = false; v.jaw = 0; v.draw = 0;
+    switch (id) {
+      case 'dhanurdhar': // Arrow to the Heavens: looses a blazing arrow straight up, then kneels with the bow raised
+        if (t < 1.0) {
+          v.draw = THREE.MathUtils.smoothstep(t, 0.1, 0.55) * (t < 0.6 ? 1 : 0);
+          if (once('shot', 0.6)) { const p = at(1.9); fx.beam(p, new THREE.Vector3(0, 1, 0), ac, 22, 0.9); fx.sparks(p, ac, 30, 6, 0.1); fx.flash(p, ac, 40, 0.3); this.g.audio.play('bow'); }
+          if (once('star', 0.95)) { const p = at(16); fx.burst(p, ac, 7, 0.6); fx.sparks(p, ac, 60, 9, 0.16); }
+          return { tgt: P.skyShot, rate: 14 };
+        }
+        if (Math.random() < 0.25) fx.aura(this.pos, ac, 1.2, 1);
+        return { tgt: hold, rate: 7 };
+      case 'vajra': // Earthshaker Roar: slams the gada into the ground, then roars with it on his shoulder
+        if (t < 0.9) {
+          if (once('slam', 0.5)) { const p = at(0.05); fx.ring(p, ac, 4.5, 0.5); fx.ring(p, 0xffffff, 2.5, 0.35); fx.dust(this.pos, 40, this.g.arena?.dustColor, 4); fx.sparks(p, 0xffc070, 40, 8, 0.12); fx.flash(at(0.5), ac, 50, 0.3); this.g.cam.shake(0.35); this.g.audio.play('heavy'); }
+          return { tgt: t < 0.35 ? (P.overhead_w || P.overhead) : P.slam, rate: t < 0.35 ? 12 : 40 };
+        }
+        v.jaw = Math.min(1, (t - 0.9) * 3) * (t < 2.2 ? 1 : 0.4);
+        if (once('roar', 1.0)) { fx.ring(at(1.6), ac, 2.2, 0.4, false); this.g.audio.play('boom'); }
+        return { tgt: hold, rate: 8 };
+      case 'twinblade': // Crossed Lightning: a full spin of both blades, then the talwars crossed before his face
+        if (t < 0.75) { v.spin = -THREE.MathUtils.smoothstep(t, 0.05, 0.7) * Math.PI * 2; if (Math.random() < 0.6) fx.sparks(at(1.2), ac, 3, 5, 0.08); return { tgt: P.spinSlash, rate: 25 }; }
+        if (once('cross', 0.85)) { fx.sparks(at(1.5), 0xffffff, 30, 5, 0.08); fx.burst(at(1.5), ac, 1.6, 0.2); fx.flash(at(1.5), ac, 30, 0.2); this.g.audio.play('parry'); }
+        if (Math.random() < 0.3) fx.sparks(at(1.5), ac, 2, 2, 0.06);
+        return { tgt: hold, rate: 10 };
+      case 'suryaveer': // Salute to Surya: gathers light, then raises the shield to the sky in a burst of sunlight
+        if (t < 0.7) { fx.aura(this.pos, 0xffd27a, 1.8, 2); return { tgt: P.ultCharge, rate: 10 }; }
+        if (once('sun', 0.85)) { const p = at(2.3); fx.burst(p, 0xffe08a, 4.5, 0.5); fx.flash(p, 0xffd27a, 70, 0.6); fx.ring(p, 0xffd27a, 2.4, 0.5, false); fx.sparks(p, 0xffe0a0, 50, 7, 0.12); }
+        if (Math.random() < 0.4) fx.trailPuff(at(2.35), 0xffd27a, 0.5, 0.3, 0.3);
+        return { tgt: hold, rate: 8 };
+      case 'vayurakshak': { // Eye of the Storm: rises on a whirlwind, arms spread
+        v.lift = THREE.MathUtils.smoothstep(t, 0.1, 1.1) * 0.55 + Math.sin(t * 2.2) * 0.04;
+        for (let i = 0; i < 2; i++) { const a = t * 9 + i * Math.PI, r = 0.7 + Math.sin(t * 3 + i) * 0.15; fx.trailPuff(V.set(this.pos.x + Math.cos(a) * r, 0.15 + ((t * 1.3 + i * 0.5) % 1) * 1.8, this.pos.z + Math.sin(a) * r), ac, 0.18, 0.4, 0.05); }
+        if (once('gust', 0.3)) fx.ring(at(0.1), ac, 3, 0.5);
+        if (Math.random() < 0.3) fx.dust(this.pos, 1, 0xd8f0f0, 1.5);
+        return { tgt: hold, rate: 6 };
+      }
+      case 'chhayaketu': // Shadow Veil: dissolves into smoke and steps back out of it, arms folded
+        v.hide = t > 0.3 && t < 0.85;
+        if (once('vanish', 0.3) || once('appear', 0.85)) { for (let i = 0; i < 26; i++) fx.smoke.emit(this.pos.x + (Math.random() - 0.5) * 0.8, 0.2 + Math.random() * 1.6, this.pos.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.2, 0.4 + Math.random(), (Math.random() - 0.5) * 1.2, 0.5 + Math.random() * 0.4, 0.12, 0.06, 0.18, 0.75, 0.9 + Math.random() * 0.5, 0, 1.5, 1.2); fx.sparks(at(1), ac, 20, 3, 0.08); }
+        if (t > 0.85 && Math.random() < 0.5) fx.smoke.emit(this.pos.x + (Math.random() - 0.5) * 0.7, 0.05, this.pos.z + (Math.random() - 0.5) * 0.7, 0, 0.5, 0, 0.35, 0.14, 0.06, 0.2, 0.5, 1.2, 0, 0.5, 1); // shadow pooling at his feet
+        return { tgt: t < 0.3 ? P.guard : hold, rate: t < 0.85 ? 30 : 7 };
+    }
+    return { tgt: hold, rate: 5 };
+  }
   animate(dt, opp) {
     this.time += dt;
+    if (this.state !== 'victory') this.vic = null;
     const P = this.poses; const st = this.state; const m = this.move;
     let tgt = P.guard, rate = 14;
     switch (st) {
@@ -414,7 +472,7 @@ export class Fighter {
       case 'dodge': tgt = P.dodge; rate = 30; break;
       case 'jump': tgt = P.jump; rate = 12; break;
       case 'land': tgt = P.land; rate = 30; break;
-      case 'victory': tgt = this.idx % 2 ? P.victory2 : P.victory; rate = 5; break;
+      case 'victory': ({ tgt, rate } = this.victoryPose(dt)); break;
       case 'outro': tgt = P.salute; rate = 5; break;
     }
     blend(this.cur, tgt, 1 - Math.exp(-rate * dt));
@@ -441,6 +499,7 @@ export class Fighter {
     if (this.onGround && st !== 'down' && st !== 'ko' && st !== 'juggle') {
       o[13 * 3] = -(o[11 * 3] + o[12 * 3]); o[16 * 3] = -(o[14 * 3] + o[15 * 3]);
     }
+    if (this.vic) o[n] += this.vic.lift || 0;
     const J = this.model.joints;
     for (let i = 0; i < J.length; i++) J[i].rotation.set(o[i * 3], o[i * 3 + 1], o[i * 3 + 2]);
     const hips = this.model.rig.hips;
@@ -454,9 +513,10 @@ export class Fighter {
       const t = THREE.MathUtils.clamp((this.mf - m.startup) / m.active, 0, 1);
       body.rotation.y = -t * Math.PI * 2 * m.spin;
     }
+    if (this.vic?.spin) body.rotation.y = this.vic.spin;
     const root = this.model.root;
     root.position.copy(this.pos); root.rotation.y = this.yaw;
-    root.visible = !this.hidden;
+    root.visible = !this.hidden && !this.vic?.hide;
     if (this.blob) {
       const h = Math.max(0, this.pos.y); this.blob.position.set(this.pos.x, 0.02, this.pos.z);
       this.blob.visible = !this.hidden; this.blob.material.opacity = 0.8 / (1 + h * 1.6); this.blob.scale.setScalar(1 + h * 0.35);
@@ -470,16 +530,16 @@ export class Fighter {
     const armorK = this.armor ? 0.5 + Math.sin(this.time * 40) * 0.2 : 0;
     for (const mt of this.model.flashMats) {
       mt.emissive.copy(mt.userData.baseEm);
-      if (fl > 0) mt.emissive.lerp(WHITE, fl * 0.4);
+      if (fl > 0) mt.emissive.lerp(this.flashC || WHITE, fl * 0.55); // tinted by the attacker's player colour
       if (armorK) mt.emissive.lerp(new THREE.Color(1, 0.7, 0.2), armorK);
       mt.emissiveIntensity = mt.userData.baseEI + fl * 0.3 + armorK;
     }
     this.flash -= dt * 9;
     // Expression + bow draw for the cloth/face/bow animation.
     const ex = this.ex ||= {};
-    ex.anger = st === 'attack' || st === 'block' ? 1 : 0;
+    ex.anger = st === 'attack' || st === 'block' || this.vic?.jaw ? 1 : 0;
     ex.pain = st === 'hitstun' || st === 'stagger' || st === 'held' || st === 'juggle' || st === 'down' || st === 'ko' ? 1 : 0;
-    ex.draw = 0;
+    ex.draw = this.vic?.draw || 0; ex.roar = this.vic?.jaw || 0;
     if (st === 'attack' && m) {
       const sf = m.shoot ? m.shoot.frame : m.ult === 'arrowRain' ? 12 : 0;
       if (sf) ex.draw = this.mf <= sf ? THREE.MathUtils.smoothstep(this.mf, 1, sf) : Math.max(0, 1 - (this.mf - sf) / 3);
@@ -531,7 +591,7 @@ class Projectile {
       this.mesh.userData.shader.uniforms.uT.value += DT; this.mesh.rotation.y += 0.3;
       if (this.age % 2 === 0) fx.dust(this.pos, 1, 0xd8f0f0, 1.6);
     } else {
-      fx.trailPuff(this.pos, this.owner.accent, this.type === 'arrow' ? 0.12 : 0.3, this.type === 'arrow' ? 0.15 : 0.3);
+      fx.trailPuff(this.pos, this.owner.pcol ?? this.owner.accent, this.type === 'arrow' ? 0.12 : 0.3, this.type === 'arrow' ? 0.15 : 0.3); // trail in the shooter's player colour
       if (this.type.includes('rrow')) { // energy trail: a second, finer streak and stray motes
         V.copy(this.pos).addScaledVector(this.vel, -0.008); fx.trailPuff(V, this.owner.accent, 0.08, 0.22, 0.02);
         if (this.type !== 'arrow' && this.age % 2 === 0) fx.sparks(this.pos, this.owner.accent, 2, 1.5, 0.05);
@@ -759,7 +819,7 @@ export class Match {
       new Fighter(game, cfg.p1.def, 0, cfg.p1.skin, cfg.p1.opts),
       new Fighter(game, cfg.p2.def, 1, skin2, cfg.p2.opts),
     ];
-    if (mirror) {
+    { // Blue ring for you / P1, red for the rival / P2 (matches the HUD nameplates).
       const me = cfg.online ? (game.net?.localIdx ?? 0) : 0;
       this.fighters.forEach((f) => f.addMarker(f.idx === me ? 0x3ab0ff : 0xff3b3b));
     }
@@ -954,12 +1014,16 @@ export class Match {
     att.energy = Math.min(100, att.energy + 3);
     const hs = Math.min(13, 3 + power * 2 + (counter ? 3 : 0));
     att.hitstop = Math.max(att.hitstop, hs); def.hitstop = Math.max(def.hitstop, hs);
-    fx.sparks(point, att.accent, 10 + power * 7, 5 + power * 1.5, 0.08 + power * 0.012);
-    fx.sparks(point, 0xffffff, 6 + power * 2, 4, 0.07);
-    fx.burst(point, att.accent, 0.7 + power * 0.3, 0.1 + power * 0.025);
-    fx.flash(point, att.accent, 14 + power * 10, 0.12);
+    // Impact in the attacker's player colour (blue / red), with their warrior's accent sparks.
+    const pc = att.pcol ?? att.accent; def.flashC = att.flashC;
+    fx.sparks(point, pc, 10 + power * 6, 5 + power * 1.5, 0.08 + power * 0.012);
+    fx.sparks(point, att.accent, 4 + power * 3, 4, 0.07);
+    fx.sparks(point, 0xffffff, 4 + power * 2, 4, 0.06);
+    fx.burst(point, pc, 0.8 + power * 0.32, 0.12 + power * 0.025);
+    fx.flash(point, pc, 16 + power * 10, 0.14);
+    fx.ring(point, pc, 0.3 + power * 0.22, 0.2, false);
+    fx.ring(V.copy(def.pos).setY(0.06), pc, 0.9 + power * 0.35, 0.3); // damage ring on the floor under the defender
     if (power >= 2) {
-      fx.ring(point, att.accent, 0.35 + power * 0.25, 0.22, false);
       // Heavy hits kick up the ground under the defender.
       fx.dust(def.pos, 6 + power * 4, this.g.arena?.dustColor, 1 + power * 0.4);
       fx.sparks(V.copy(def.pos).setY(0.1), 0xffc070, 4 + power * 2, 3, 0.06);

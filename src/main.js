@@ -11,7 +11,7 @@ import { FX } from './fx.js';
 import { AudioEngine } from './audio.js';
 import { Input } from './input.js';
 import { AI, dummyInput } from './ai.js';
-import { Match, Fighter } from './combat.js';
+import { Match, Fighter, VICTORY_NAMES } from './combat.js';
 import { Net, unpackInput, EMOJI } from './net.js';
 
 const $ = (s) => document.querySelector(s);
@@ -23,11 +23,11 @@ const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 const GRADE = {
   uniforms: {
     tDiffuse: { value: null }, uT: { value: 0 }, contrast: { value: 1.1 }, sat: { value: 1.06 },
-    shadowTint: { value: new THREE.Color(0x1c2a3a) }, highTint: { value: new THREE.Color(0xffe2b8) }, tintAmt: { value: 0.12 }, vignette: { value: 0.32 },
+    shadowTint: { value: new THREE.Color(0x1c2a3a) }, highTint: { value: new THREE.Color(0xffe2b8) }, tintAmt: { value: 0.12 }, vignette: { value: 0.32 }, lift: { value: 0.04 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uT, contrast, sat, tintAmt, vignette; uniform vec3 shadowTint, highTint; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uT, contrast, sat, tintAmt, vignette, lift; uniform vec3 shadowTint, highTint; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -38,6 +38,7 @@ const GRADE = {
       float lum = dot(c, vec3(0.2126,0.7152,0.0722));
       c += (shadowTint - 0.5*lum) * tintAmt * (1.0 - smoothstep(0.0, 0.5, lum)) * 0.6;
       c = mix(c, c * highTint * 1.08, tintAmt * smoothstep(0.45, 1.0, lum));
+      c = lift + c * (1.0 - lift); // lift the blacks so characters never sink into shadow
       vec2 d = vUv - 0.5; d.x *= 1.25;
       c *= 1.0 - vignette * smoothstep(0.25, 0.85, length(d));
       c += (h(vUv * 917.0 + fract(uT) * 31.0) - 0.5) * 0.018;
@@ -196,12 +197,13 @@ class Game {
   }
   // Per-arena colour grade (see GRADE): contrast curve, split toning, vignette, grain.
   applyGrade() {
-    if (!this.grade) return;
     const g = this.arena?.grade || {};
+    this.renderer.toneMappingExposure = g.exposure ?? 1.15;
+    if (!this.grade) return;
     const u = this.grade.uniforms;
     u.contrast.value = g.contrast ?? 1.1; u.sat.value = g.sat ?? 1.06;
     u.shadowTint.value.set(g.shadow ?? 0x1c2a3a); u.highTint.value.set(g.high ?? 0xffe2b8);
-    u.tintAmt.value = g.tint ?? 0.12; u.vignette.value = g.vignette ?? 0.32;
+    u.tintAmt.value = g.tint ?? 0.12; u.vignette.value = g.vignette ?? 0.24; u.lift.value = g.lift ?? 0.04;
   }
   resize() {
     const k = innerWidth + 'x' + innerHeight;
@@ -517,7 +519,7 @@ class Game {
     this.match.radius = this.arena.radius;
     this.show('hud');
     $('#n0').textContent = cfg.p1.def.name; $('#n1').textContent = cfg.p2.opts?.boss ? cfg.p2.def.name + ' Unbound' : cfg.p2.def.name;
-    $('#t0').textContent = cfg.mode === 'versus' ? 'P1' : ''; $('#t1').textContent = cfg.mode === 'versus' ? 'P2' : cfg.p2.ctrl.type === 'ai' ? 'CPU' : '';
+    $('#t0').textContent = cfg.mode === 'versus' ? 'P1' : 'YOU'; $('#t1').textContent = cfg.mode === 'versus' ? 'P2' : cfg.p2.ctrl.type === 'ai' ? 'CPU' : 'P2';
     if (cfg.online) {
       const L = this.net.localIdx;
       $('#n0').textContent = cfg[L ? 'p2' : 'p1'].def.name; $('#n1').textContent = cfg[L ? 'p1' : 'p2'].def.name;
@@ -659,11 +661,11 @@ class Game {
   onTimeUp(w, m) { this.banner('TIME', 1500); }
   onRoundEnd(w, m) {
     if (w) {
-      if (m.result) { w.setState('victory'); this.cam.set('victory', w); this.banner(`<small style="font-size:26px">${esc(w.def.name)}</small>VICTORY`, 2200); }
+      if (m.result) { w.setState('victory'); this.cam.set('victory', w); this.banner(`<small style="font-size:26px">${esc(w.def.name)}</small>VICTORY${VICTORY_NAMES[w.def.id] ? `<small style="font-size:18px;letter-spacing:.2em">${esc(VICTORY_NAMES[w.def.id])}</small>` : ''}`, 3000); }
       else this.banner(`<small style="font-size:26px">${esc(w.def.name)}</small>wins the round`, 1300);
     } else this.banner('DRAW', 1300);
   }
-  onMatchEnd(res) { setTimeout(() => this.showResults(res), 1200); }
+  onMatchEnd(res) { setTimeout(() => this.showResults(res), 2600); } // leaves time for the winner's signature pose
 
   // ---------------------------------------------------------------- results & progression
   showResults(res) {

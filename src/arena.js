@@ -464,7 +464,7 @@ export class Arena {
     // Front key from the camera side (fire-lit camp glow) so faces, gold and cloth read clearly.
     const fill = new THREE.DirectionalLight(0xffd6b0, 1.25); fill.position.set(10, 9, 22); g.add(fill);
     const sky = new THREE.DirectionalLight(0x8ea4d8, 0.35); sky.position.set(-12, 10, 16); g.add(sky); // cool counter-light
-    this.grade = { contrast: 1.1, sat: 1.04, shadow: 0x18263c, high: 0xffd6a8, tint: 0.13, vignette: 0.34 };
+    this.grade = { contrast: 1.05, sat: 1.04, shadow: 0x2a3650, high: 0xffd6a8, tint: 0.12, vignette: 0.22, exposure: 1.18, lift: 0.035 };
 
     // --- ground: cracked earth with normal + roughness maps, macro variation, scuff decal
     const earth = crackedEarth(T, 40);
@@ -654,12 +654,12 @@ export class Arena {
   // gateways, the main shikhara and shrines beyond, banyan trees, mist and moonbeams.
   buildTemple(g, q) {
     const D = q.detail ?? 1, T = D >= 2 ? 1024 : 512, R = seeded(41);
-    this.scene.fog = new THREE.FogExp2(0x0e1834, 0.021);
-    this.grade = { contrast: 1.1, sat: 1.06, shadow: 0x0a1a3a, high: 0xffd8a4, tint: 0.15, vignette: 0.38 };
+    this.scene.fog = new THREE.FogExp2(0x1a2848, 0.019);
+    this.grade = { contrast: 1.03, sat: 1.06, shadow: 0x24345a, high: 0xffd8a4, tint: 0.13, vignette: 0.22, exposure: 1.42, lift: 0.055 };
     this.sky = addSky(g, { top: 0x02040d, mid: 0x1a2a55, bot: 0x0a0c18, sunDir: new THREE.Vector3(0.45, 0.45, -0.75), sunCol: 0xcfe0ff, sunSize: 0.004, stars: 1.2, clouds: 0.35, cloudCol: 0x101a38, haze: 0.35 });
-    this.hemi = new THREE.HemisphereLight(0x4a62a8, 0x2a1c14, 0.85); g.add(this.hemi);
+    this.hemi = new THREE.HemisphereLight(0x6078b8, 0x3a2a1e, 1.15); g.add(this.hemi);
     this.sun = sunLight(g, 0xa8c0ff, 2.0, new THREE.Vector3(18, 22, -28), q); // moon: cool rim light and shadows
-    const fill = new THREE.DirectionalLight(0xffc488, 0.85); fill.position.set(6, 7, 20); g.add(fill); // lamp glow on faces
+    const fill = new THREE.DirectionalLight(0xffc488, 1.15); fill.position.set(6, 7, 20); g.add(fill); // lamp glow on faces
     const cool = new THREE.DirectionalLight(0x6a86c8, 0.35); cool.position.set(-14, 8, 12); g.add(cool);
 
     // --- materials
@@ -803,12 +803,12 @@ export class Arena {
   // the steps, wooden boats on a rain-dimpled river, weathered havelis with lit windows, mist and lightning.
   buildGhats(g, q) {
     const D = q.detail ?? 1, T = D >= 2 ? 1024 : 512, R = seeded(21);
-    this.scene.fog = new THREE.FogExp2(0x2a3644, 0.021);
-    this.grade = { contrast: 1.1, sat: 0.98, shadow: 0x142838, high: 0xffe2c0, tint: 0.14, vignette: 0.38 };
+    this.scene.fog = new THREE.FogExp2(0x34424f, 0.019);
+    this.grade = { contrast: 1.03, sat: 1.0, shadow: 0x2a3a4c, high: 0xffe2c0, tint: 0.12, vignette: 0.22, exposure: 1.38, lift: 0.055 };
     this.sky = addSky(g, { top: 0x18222e, mid: 0x4a5866, bot: 0x1a2028, sunDir: new THREE.Vector3(0.2, 0.3, -1), sunCol: 0x8090a0, sunSize: 0.0, clouds: 0.95, cloudCol: 0x2a323c });
-    this.hemi = new THREE.HemisphereLight(0x8aa0b8, 0x1e1c1a, 0.95); g.add(this.hemi); this.hemiBase = 0.95;
+    this.hemi = new THREE.HemisphereLight(0x9ab0c8, 0x2a2826, 1.2); g.add(this.hemi); this.hemiBase = 1.2;
     this.sun = sunLight(g, 0xb8c8dc, 1.3, new THREE.Vector3(10, 25, 18), q);
-    const fill = new THREE.DirectionalLight(0xffc89a, 0.6); fill.position.set(-6, 6, 20); g.add(fill); // lantern glow on faces
+    const fill = new THREE.DirectionalLight(0xffc89a, 0.95); fill.position.set(-6, 6, 20); g.add(fill); // lantern glow on faces
     const rim = new THREE.DirectionalLight(0x9ab4d8, 0.55); rim.position.set(4, 9, -24); g.add(rim); // cool sky rim from the river
 
     // --- materials
@@ -838,7 +838,7 @@ export class Arena {
 
     // --- river: rain rings, sky reflection toward the horizon, lamp glints
     const water = new THREE.Mesh(new THREE.PlaneGeometry(260, 140, 1, 1), new THREE.ShaderMaterial({
-      uniforms: { uT: { value: 0 }, fogColor: { value: new THREE.Color(0x2a3644) } }, fog: false,
+      uniforms: { uT: { value: 0 }, fogColor: { value: new THREE.Color(0x34424f) } }, fog: false,
       vertexShader: 'varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
       fragmentShader: `uniform float uT; uniform vec3 fogColor; varying vec3 vW;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
@@ -850,7 +850,7 @@ export class Arena {
           c=mix(c, vec3(0.3,0.36,0.42), smoothstep(8.0,70.0,dist)*0.55); // grazing sky reflection
           c+=vec3(0.55,0.62,0.7)*(rings(vW.xz,1.6,1.1)+rings(vW.xz+7.3,2.3,1.4))*0.16*(1.0-smoothstep(10.0,45.0,dist));
           c+=vec3(1.0,0.55,0.2)*0.07*smoothstep(0.75,1.0,sin(vW.x*1.3+r*0.8))*smoothstep(0.6,1.0,sin(vW.z*0.4+uT*0.5))*smoothstep(50.0,12.0,dist);
-          float f=1.0-exp(-pow(length(vW.xz)*0.021,2.0)); gl_FragColor=vec4(mix(c,fogColor,f),1.0); }`,
+          float f=1.0-exp(-pow(length(vW.xz)*0.019,2.0)); gl_FragColor=vec4(mix(c,fogColor,f),1.0); }`,
     }));
     water.rotation.x = -Math.PI / 2; water.position.set(0, -2.6, -70); g.add(water); this.water = water;
 

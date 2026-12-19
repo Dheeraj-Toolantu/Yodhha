@@ -65,6 +65,13 @@ const P = {
   salute: { y: 0, j: { hips: [0, 0, 0], spine: [0, 0, 0], chest: [8, 0, 0], head: [12, 0, 0], shR: [-35, 0, 30], elR: [-115, 0, 0], shL: [-35, 0, -30], elL: [-115, 0, 0], haR: [0, 0, 0], thL: [0, 0, 4], knL: [0, 0, 0], thR: [0, 0, -4], knR: [0, 0, 0] } },
   victory: { y: 0, j: { hips: [0, 0, 0], spine: [0, 0, 0], chest: [-10, -10, 0], head: [-15, 0, 0], shR: [-170, 0, -25], elR: [-15, 0, 0], shL: [-20, 0, 25], elL: [-90, 0, 0], thL: [-10, 0, 12], knL: [10, 0, 0], thR: [5, 0, -12], knR: [5, 0, 0] } },
   victory2: { y: -0.05, j: { hips: [0, 0, 0], chest: [-8, 0, 0], head: [-10, 0, 0], shR: [-30, 0, -70], elR: [-110, 0, 0], shL: [-30, 0, 70], elL: [-110, 0, 0], thL: [-5, 0, 16], thR: [-5, 0, -16], knL: [10, 0, 0], knR: [10, 0, 0] } },
+  // Signature victory poses (held after each warrior's victory flourish).
+  vic_dhanurdhar: { y: -0.44, j: { hips: [0, 0, 0], spine: [4, 0, 0], chest: [-6, 0, 0], head: [-22, 0, 0], shL: [-162, 0, 14], elL: [-8, 0, 0], haL: [80, 0, 0], shR: [-48, 0, -14], elR: [-128, 0, 0], haR: [0, 0, 0], thL: [-88, 0, 6], knL: [90, 0, 0], thR: [6, 0, -6], knR: [96, 0, 0] } },
+  vic_vajra: { y: -0.1, j: { hips: [0, 0, 0], spine: [-6, 0, 0], chest: [-18, 0, 0], head: [-30, 0, 0], shR: [-150, 0, -38], elR: [-140, 0, 0], shL: [-38, 0, -12], elL: [-132, 0, 0], thL: [-12, 0, 22], knL: [26, 0, 0], thR: [-12, 0, -22], knR: [26, 0, 0] } },
+  vic_twinblade: { y: -0.1, j: { hips: [0, -10, 0], spine: [0, 0, 0], chest: [2, 10, 0], head: [6, 0, 0], shR: [-96, 0, 26], elR: [-52, 0, 0], shL: [-96, 0, -26], elL: [-52, 0, 0], haR: [0, 0, 25], haL: [0, 0, -25], thL: [-22, 0, 10], knL: [28, 0, 0], thR: [16, 0, -8], knR: [22, 0, 0] } },
+  vic_suryaveer: { y: -0.02, j: { hips: [0, 0, 0], spine: [-4, 0, 0], chest: [-12, -10, 0], head: [-28, -10, 0], shL: [-168, 0, 8], elL: [-12, 0, 0], shR: [-18, 0, -18], elR: [-78, 0, 0], thL: [-6, 0, 10], knL: [8, 0, 0], thR: [4, 0, -10], knR: [6, 0, 0] } },
+  vic_vayurakshak: { y: 0, j: { hips: [0, 0, 0], spine: [-6, 0, 0], chest: [-14, 0, 0], head: [-16, 0, 0], shL: [-12, 0, 86], elL: [-12, 0, 0], shR: [-12, 0, -86], elR: [-12, 0, 0], thL: [-18, 0, 4], knL: [34, 0, 0], thR: [-4, 0, -4], knR: [52, 0, 0] } },
+  vic_chhayaketu: { y: -0.04, j: { hips: [0, 14, 0], spine: [0, 0, 0], chest: [-6, 8, 0], head: [14, 18, 6], shL: [-22, -62, 6], elL: [-104, 0, 0], shR: [-26, 62, -6], elR: [-98, 0, 0], thL: [-6, 0, 8], knL: [8, 0, 0], thR: [8, 0, -6], knR: [4, 0, 0] } },
 };
 
 const MIRROR = { shL: 'shR', shR: 'shL', elL: 'elR', elR: 'elL', haL: 'haR', haR: 'haL', thL: 'thR', thR: 'thL', knL: 'knR', knR: 'knL', ftL: 'ftR', ftR: 'ftL' };
