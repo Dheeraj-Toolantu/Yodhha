@@ -15,16 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check for EXPO_TOKEN
-        id: tok
-        run: echo "ok=${{ env.EXPO_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::No EXPO_TOKEN reached this workflow. Add it under Settings > Secrets and variables > Actions > Repository secrets."
+            exit 1
+          fi
+          echo "EXPO_TOKEN is set (${#EXPO_TOKEN} characters)."
       - uses: actions/setup-node@v4
-        if: steps.tok.outputs.ok == 'true'
         with: { node-version: 22 }
       - name: Build website
-        if: steps.tok.outputs.ok == 'true'
         run: bash android/build.sh --web
       - name: Deploy to EAS Hosting
-        if: steps.tok.outputs.ok == 'true'
         working-directory: expo
         run: |
           npm install --no-audit --no-fund
