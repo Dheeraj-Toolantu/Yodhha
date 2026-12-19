@@ -19,6 +19,7 @@ import { ROSTER, ARENAS, byId } from './data.js';
 // snapshot that both apply on an agreed frame.
 
 const PROTO = 2;
+export const EMOJI = ['😀', '😂', '😎', '😡', '😱', '👍', '🔥', '🙏', '💪', '🤝'];
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -179,7 +180,7 @@ export function unpackInput(q, I) {
 }
 
 // --- state snapshot (for resync) and checksum
-const F_SKIP = new Set(['g', 'def', 'opts', 'model', 'poses', 'cur', 'tmp', 'moves', 'trail', 'clones', 'move', 'idx', 'accent', 'boss', 'maxHp', 'radius', 'time', 'gait', 'flash', 'comboShow', 'ultPose', 'marker']);
+const F_SKIP = new Set(['g', 'def', 'opts', 'model', 'poses', 'cur', 'tmp', 'moves', 'trail', 'clones', 'move', 'idx', 'accent', 'boss', 'maxHp', 'radius', 'time', 'gait', 'flash', 'comboShow', 'ultPose', 'marker', 'stepPh']);
 function ser(v, fighters) {
   if (v === null || v === undefined) return null;
   if (typeof v !== 'object') return v;
@@ -281,6 +282,21 @@ export class Net {
     } catch (e) { console.error(e); }
   }
   send(o) { this.t?.send(o); }
+
+  // ---------- emoji chat (not part of the simulation)
+  sendEmoji(i) {
+    const now = performance.now();
+    if (!this.rival || now - (this.lastEmo || 0) < 900 || !EMOJI[i]) return false;
+    this.lastEmo = now;
+    this.send({ t: 'emo', i });
+    this.showEmoji(this.state === 'match' ? this.localIdx : null, i, true);
+    return true;
+  }
+  showEmoji(idx, i, mine) {
+    const e = EMOJI[i]; if (!e) return;
+    if (this.state === 'match' && this.g.match) this.g.showEmoji(idx, e, mine ? 'YOU' : (this.rival?.name || 'RIVAL'));
+    else this.g.toast(`${mine ? 'You' : this.rival?.name || 'Rival'}: ${e}`);
+  }
 
   // ---------- lobby
   open() {
@@ -399,6 +415,7 @@ export class Net {
     $('#olSkin').textContent = 'Colours: ' + (def.skins[this.pick.skin]?.label || 'Classic');
     $('#olArena').disabled = !host || this.ready;
     $('#olRival').innerHTML = this.rival ? `<b>${esc(this.rival.name)}</b> picked <b>${esc(byId(this.rival.pick.id)?.name || '?')}</b> ${this.rivalReady ? '<span class="olOk">READY</span>' : '<span class="note">choosing…</span>'}${this.rtt != null ? ` <span class="note">· ping ${Math.round(this.rtt)} ms</span>` : ''}` : '<span class="note">No rival yet</span>';
+    $('#olEmo').hidden = !this.rival;
     const rb = $('#olReady');
     rb.disabled = !this.rival; rb.textContent = this.ready ? 'Cancel ready' : 'Ready!';
     rb.classList.toggle('main', !this.ready);
@@ -445,6 +462,13 @@ export class Net {
       case 'ck': this.onChecksum(o); break;
       case 'rs': this.resyncAt = o.f; break;
       case 'snap': this.pendingSnap = o; break;
+      case 'emo': {
+        const now = performance.now();
+        if (now - (this.lastRivalEmo || 0) < 500) break; // ignore floods
+        this.lastRivalEmo = now;
+        this.showEmoji(this.state === 'match' ? this.remoteIdx : null, o.i | 0, false);
+        break;
+      }
       case 'rematch': this.rivalRematch = true; this.maybeRematch(); break;
       case 'room': this.backToRoom(true); break;
       case 'leave': this.peerLost('Your rival left the battle.'); break;

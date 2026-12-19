@@ -17,6 +17,7 @@ export class AudioEngine {
     const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     this.timer = setInterval(() => this.schedule(), 60);
     this.nextT = c.currentTime + 0.1;
+    if (this.ambId) this.setAmbience(this.ambId);
   }
   setVolumes(m, s) {
     this.musicVol = m; this.sfxVol = s;
@@ -110,17 +111,173 @@ export class AudioEngine {
     }
   }
 
+  // ---- Arena sound: footsteps and weather ----
+  footstep(surface, vol = 1) {
+    if (!this.ok()) return;
+    const t = this.t, v = 0.5 * vol;
+    if (surface === 'rann') { // dry earth
+      this.noiseHit(t, { freq: 380, type: 'lowpass', q: 0.6, vol: 0.13 * v, dec: 0.07 });
+      this.noiseHit(t + 0.01, { freq: 2600, q: 1.5, vol: 0.03 * v, dec: 0.04 });
+    } else if (surface === 'ghats') { // wet stone
+      this.noiseHit(t, { freq: 900, q: 0.8, vol: 0.08 * v, dec: 0.05 });
+      this.noiseHit(t + 0.015, { freq: 3800, sweep: 1600, q: 1.2, vol: 0.07 * v, a: 0.01, dec: 0.12 });
+    } else { // temple stone
+      this.noiseHit(t, { freq: 1500, q: 2.2, vol: 0.09 * v, dec: 0.035 });
+      this.tone(t, { f: 95, f2: 60, vol: 0.06 * v, dec: 0.05 });
+    }
+  }
+  thunder() {
+    if (!this.ok()) return;
+    const t = this.t;
+    const g = this.noiseHit(t, { freq: 160, type: 'lowpass', q: 0.3, vol: 0.55, a: 0.05, dec: 2.6, rate: 0.5 }); g.connect(this.verb);
+    this.noiseHit(t, { freq: 2200, sweep: 300, type: 'lowpass', q: 0.4, vol: 0.25, a: 0.004, dec: 0.4 });
+    this.tone(t + 0.1, { f: 48, f2: 30, vol: 0.4, a: 0.1, dec: 1.8 });
+  }
+  // Continuous ambience for the arena: wind, fire, crickets, rain, river.
+  setAmbience(id) {
+    this.ambId = id;
+    if (!this.ctx) return;
+    const c = this.ctx;
+    if (this.ambNodes) { const old = this.ambNodes; old.g.gain.setTargetAtTime(0.0001, c.currentTime, 0.4); setTimeout(() => old.src.forEach((n) => { try { n.stop(); } catch (e) {} }), 2000); }
+    this.ambNodes = null;
+    if (!id) return;
+    const g = c.createGain(); g.gain.value = 0.0001; g.connect(this.sfx);
+    const src = [];
+    const bed = (freq, type, q, vol, lfoHz = 0, rate = 1) => {
+      const n = c.createBufferSource(); n.buffer = this.noise; n.loop = true; n.playbackRate.value = rate;
+      const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+      const v = c.createGain(); v.gain.value = vol;
+      n.connect(f); f.connect(v); v.connect(g); n.start(c.currentTime + Math.random()); src.push(n);
+      if (lfoHz) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = lfoHz; lg.gain.value = vol * 0.7; l.connect(lg); lg.connect(v.gain); l.start(); src.push(l); }
+    };
+    if (id === 'rann') { bed(420, 'lowpass', 0.7, 0.22, 0.09); bed(900, 'bandpass', 0.8, 0.05, 0.13, 0.7); }
+    else if (id === 'temple') { bed(600, 'lowpass', 0.5, 0.09, 0.07); }
+    else if (id === 'ghats') { bed(5200, 'highpass', 0.3, 0.07); bed(1800, 'bandpass', 0.5, 0.055, 0.05); bed(260, 'lowpass', 0.8, 0.13, 0.06, 0.6); }
+    this.ambNodes = { g, src };
+    this.ambLevel();
+  }
+  ambLevel() {
+    if (!this.ambNodes || !this.ctx) return;
+    this.ambNodes.g.gain.setTargetAtTime(this.mode === 'fight' ? 0.9 : 0.5, this.ctx.currentTime, 0.6);
+  }
+  // Short random sounds layered on the ambience (called from the scheduler).
+  ambEvents(dt) {
+    const id = this.ambId; if (!id || !this.ok()) return;
+    const t = this.t, r = Math.random;
+    const out = this.ambNodes?.g; if (!out) return;
+    if (id === 'rann') {
+      if (r() < dt * 7) this.noiseHit(t + r() * 0.05, { freq: 2500 + r() * 3000, q: 4, vol: 0.05 + r() * 0.06, dec: 0.015, out }); // fire crackle
+      if (r() < dt * 0.06) { // distant sword clash
+        const f = 1900 + r() * 900; this.tone(t, { f, type: 'square', vol: 0.012, dec: 0.5, out }).connect(this.verb);
+        this.tone(t, { f: f * 1.47, vol: 0.02, dec: 0.7, out }).connect(this.verb);
+      }
+      if (r() < dt * 0.025) { // distant war horn
+        const o = this.ctx.createOscillator(), fl = this.ctx.createBiquadFilter(), gg = this.ctx.createGain();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(98, t); o.frequency.linearRampToValueAtTime(110, t + 1.4);
+        fl.type = 'lowpass'; fl.frequency.value = 700; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(0.05, t + 0.6); gg.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
+        o.connect(fl); fl.connect(gg); gg.connect(out); gg.connect(this.verb); o.start(t); o.stop(t + 2.7);
+      }
+    } else if (id === 'temple') {
+      if (r() < dt * 0.9) { // crickets
+        const f = 4300 + r() * 600, n = 3 + ((r() * 3) | 0);
+        for (let k = 0; k < n; k++) this.tone(t + k * 0.055, { f, vol: 0.018, a: 0.004, dec: 0.03, out });
+      }
+      if (r() < dt * 0.05) { // far temple bell
+        for (const [f, v] of [[523, 0.05], [1046, 0.025], [1569, 0.015], [2350, 0.008]]) this.tone(t, { f, vol: v, a: 0.004, dec: 4, out }).connect(this.verb);
+      }
+      if (r() < dt * 0.04) this.noiseHit(t, { freq: 500, sweep: 1400, q: 0.8, vol: 0.06, a: 0.8, dec: 1.2, out }); // gust through pillars
+    } else if (id === 'ghats') {
+      if (r() < dt * 10) this.noiseHit(t + r() * 0.05, { freq: 2500 + r() * 4000, q: 6, vol: 0.02 + r() * 0.03, dec: 0.02, out }); // drops
+      if (r() < dt * 0.5) this.tone(t, { f: 500 + r() * 500, f2: 900 + r() * 700, vol: 0.02, a: 0.005, dec: 0.06, out }); // drip into water
+    }
+  }
+
   // ---- Music ----
-  setMusic(mode) { this.mode = mode; }
+  // Menu: the original score. In a fight each arena has its own theme:
+  //  rann   – war drums, nagara rolls and shehnai over a Bhairav-flavoured scale, fast
+  //  temple – soft tabla, manjira and bansuri flute over a Yaman-flavoured scale, calm
+  //  ghats  – rolling pakhawaj and santoor arpeggios over a monsoon (Malhar-like) scale
+  setMusic(mode, arena) {
+    this.mode = mode;
+    if (arena !== undefined) this.theme = THEMES[arena] || null;
+    if (mode !== 'fight') this.theme = null;
+    this.ambLevel();
+  }
   schedule() {
     if (!this.ok()) return;
     const c = this.ctx;
-    const bpm = this.mode === 'fight' ? 112 : 84;
+    const th = this.theme;
+    const bpm = th ? th.bpm : this.mode === 'fight' ? 112 : 84;
     const stepDur = 60 / bpm / 4;
     if (this.nextT < c.currentTime - 0.5) this.nextT = c.currentTime + 0.05;
     while (this.nextT < c.currentTime + 0.25) {
-      this.musicStep(this.nextT, this.step, stepDur);
+      if (th) this.themeStep(th, this.nextT, this.step, stepDur); else this.musicStep(this.nextT, this.step, stepDur);
       this.nextT += stepDur; this.step++;
+    }
+    const now = performance.now(); this.ambEvents(Math.min(0.2, (now - (this.lastAmb || now)) / 1000)); this.lastAmb = now;
+  }
+  // Instruments shared by the arena themes.
+  lead(t, f, d, kind) {
+    const c = this.ctx;
+    if (kind === 'santoor') { // hammered strings: two quick strikes, bright and short
+      for (const [dt, v] of [[0, 0.06], [0.06, 0.035]]) {
+        this.tone(t + dt, { f, type: 'triangle', vol: v, a: 0.002, dec: 0.5, out: this.mus }).connect(this.verb);
+        this.tone(t + dt, { f: f * 2.01, vol: v * 0.4, a: 0.002, dec: 0.25, out: this.mus });
+      }
+      return;
+    }
+    const o = c.createOscillator(), lfo = c.createOscillator(), lg = c.createGain(), fl = c.createBiquadFilter(), g = c.createGain();
+    const flute = kind === 'flute';
+    o.type = flute ? 'sine' : 'sawtooth'; o.frequency.value = f;
+    lfo.frequency.value = flute ? 4.8 : 5.5; lg.gain.value = f * (flute ? 0.008 : 0.012);
+    lfo.connect(lg); lg.connect(o.frequency);
+    fl.type = flute ? 'lowpass' : 'bandpass'; fl.frequency.value = flute ? f * 4 : f * 2.5; fl.Q.value = flute ? 0.5 : 1.4;
+    const peak = flute ? 0.075 : 0.05;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + (flute ? 0.09 : 0.04)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(fl); fl.connect(g); g.connect(this.mus); g.connect(this.verb);
+    o.start(t); lfo.start(t); o.stop(t + d + 0.05); lfo.stop(t + d + 0.05);
+    if (flute) this.noiseHit(t, { freq: f * 3, q: 2, vol: 0.012, a: 0.05, dec: d * 0.6, out: this.mus }); // breath
+  }
+  themeStep(th, t, s, sd) {
+    const sa = th.sa, bar = s % 16, phrase = (s >> 4) % 8;
+    // Drone
+    if (bar % 4 === 0) {
+      const f = sa * [1.5, 2, 2, 1][(bar / 4) | 0];
+      this.tone(t, { f, type: th.drone, vol: 0.032, a: 0.03, dec: sd * 7, out: this.mus }).connect(this.verb);
+      this.tone(t, { f: f * 1.004, type: 'triangle', vol: 0.028, a: 0.03, dec: sd * 7, out: this.mus }).connect(this.verb);
+    }
+    // Percussion: one character per 16th note.
+    const pat = th.perc[phrase % th.perc.length];
+    const ch = pat[bar];
+    const dayan = (v) => this.tone(t, { f: sa * 4 * (1 + Math.random() * 0.01), f2: sa * 3.9, vol: v, dec: 0.12, out: this.mus });
+    const bayan = (v, f = 110) => this.tone(t, { f, f2: f * 0.56, vol: v, dec: 0.25, out: this.mus });
+    switch (ch) {
+      case 'D': dayan(0.11); bayan(0.2); break;
+      case 'd': bayan(0.15); break;
+      case 'N': dayan(0.09); break;
+      case 'T': this.noiseHit(t, { freq: 3500, q: 3, vol: 0.08, dec: 0.04, out: this.mus }); break;
+      case 'B': // big war drum
+        this.tone(t, { f: 70, f2: 38, vol: 0.42, dec: 0.4, out: this.mus }).connect(this.verb);
+        this.noiseHit(t, { freq: 300, type: 'lowpass', vol: 0.2, dec: 0.12, out: this.mus }); break;
+      case 'b': this.tone(t, { f: 95, f2: 55, vol: 0.22, dec: 0.18, out: this.mus }); break;
+      case 'r': // nagara roll stroke
+        this.noiseHit(t, { freq: 700, q: 0.7, vol: 0.1, dec: 0.06, out: this.mus }); this.tone(t, { f: 160, f2: 110, vol: 0.08, dec: 0.06, out: this.mus }); break;
+      case 'M': // manjira (small cymbals)
+        this.tone(t, { f: 3150, vol: 0.03, a: 0.002, dec: 0.9, out: this.mus }).connect(this.verb);
+        this.tone(t, { f: 4410, vol: 0.02, a: 0.002, dec: 0.7, out: this.mus }); break;
+      case 'P': // pakhawaj open bass
+        bayan(0.24, 82); this.noiseHit(t, { freq: 500, type: 'lowpass', vol: 0.08, dec: 0.1, out: this.mus }); break;
+      case 'p': this.tone(t, { f: sa * 3, f2: sa * 2.8, vol: 0.08, dec: 0.08, out: this.mus }); break;
+    }
+    if (th.bell && bar === 0 && phrase % 4 === 0) for (const [f, v] of [[sa * 4, 0.05], [sa * 8.02, 0.025], [sa * 12.1, 0.012]]) this.tone(t, { f, vol: v, a: 0.004, dec: 3.5, out: this.mus }).connect(this.verb);
+    if (th.horn && bar === 0 && phrase % 4 === 2) this.lead(t, sa, sd * 12, 'shehnai');
+    // Melody: a random walk on the theme's scale.
+    const sc = th.scale, every = th.every;
+    if (s % every === 0 && Math.random() < th.density) {
+      this.mel = Math.max(0, Math.min(sc.length - 1, (this.mel ?? 3) + Math.floor(Math.random() * 3) - 1));
+      const f = sa * 2 * sc[this.mel];
+      this.lead(t, f, sd * th.len, th.lead);
+      if (th.lead === 'santoor' && Math.random() < 0.5) this.lead(t + sd, f * (sc[Math.min(sc.length - 1, this.mel + 2)] / sc[this.mel]), sd, 'santoor');
     }
   }
   musicStep(t, s, sd) {
@@ -167,3 +324,21 @@ export class AudioEngine {
     }
   }
 }
+
+const THEMES = {
+  rann: {
+    bpm: 126, sa: 110, drone: 'sawtooth', lead: 'shehnai', every: 2, density: 0.5, len: 2.2, horn: true,
+    scale: [1, 16 / 15, 5 / 4, 4 / 3, 3 / 2, 8 / 5, 15 / 8, 2],
+    perc: ['B..bB.r.B..bBrrr', 'B.rbB.r.B.rbB.T.', 'B..bB.r.B..bBrrr', 'BrrrBrrrB.B.Brrr'],
+  },
+  temple: {
+    bpm: 92, sa: 146.83, drone: 'triangle', lead: 'flute', every: 4, density: 0.55, len: 4.5, bell: true,
+    scale: [1, 9 / 8, 5 / 4, 45 / 32, 3 / 2, 5 / 3, 15 / 8, 2],
+    perc: ['D.M.N.D.d.M.N...', 'D.M.N.D.d.M.NTN.'],
+  },
+  ghats: {
+    bpm: 104, sa: 123.47, drone: 'sawtooth', lead: 'santoor', every: 2, density: 0.42, len: 1,
+    scale: [1, 9 / 8, 4 / 3, 3 / 2, 16 / 9, 2, 9 / 4],
+    perc: ['P..pP.p.P.ppP.p.', 'P..pP.p.PpppPTpT'],
+  },
+};

@@ -405,6 +405,8 @@ export class Fighter {
     if (st === 'walk' && this.onGround) {
       this.gait += dt * (5 + speed * 2.2);
       const s = Math.sin(this.gait), k = Math.min(1, speed / 2.5);
+      const ph = Math.floor(this.gait / Math.PI);
+      if (ph !== this.stepPh) { this.stepPh = ph; if (k > 0.25) this.g.audio.footstep(this.g.arena?.id, k); }
       // Walking legs (thL=11, knL=12, thR=14, knR=15)
       const f = this.fwd; const along = (this.vel.x * f.x + this.vel.z * f.z) / Math.max(0.01, speed);
       const dir = along >= -0.3 ? 1 : -1;
