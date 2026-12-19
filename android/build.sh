@@ -5,7 +5,7 @@
 #
 # Needs: JDK (javac, keytool), aapt, dalvik-exchange (dx), zipalign, apksigner.
 # On Ubuntu/Debian:  sudo apt-get install aapt zipalign apksigner dalvik-exchange openjdk-17-jdk
-# Downloads once into android/build/cache: android.jar (API 34), three.js 0.170.0, game fonts.
+# Downloads once into android/build/cache: android.jar (API 34), three.js 0.170.0, PeerJS 1.5.5, game fonts.
 set -euo pipefail
 WEB_ONLY=0; [ "${1:-}" = "--web" ] && WEB_ONLY=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -23,6 +23,10 @@ if [ ! -f "$C/three/package/build/three.module.js" ]; then
   echo "Fetching three.js 0.170.0…"
   mkdir -p "$C/three" && (cd "$C/three" && curl -fsSL -o three.tgz https://registry.npmjs.org/three/-/three-0.170.0.tgz && tar xzf three.tgz)
 fi
+if [ ! -f "$C/peerjs/package/dist/peerjs.min.js" ]; then
+  echo "Fetching PeerJS 1.5.5 (internet battles)…"
+  mkdir -p "$C/peerjs" && (cd "$C/peerjs" && curl -fsSL -o peerjs.tgz https://registry.npmjs.org/peerjs/-/peerjs-1.5.5.tgz && tar xzf peerjs.tgz)
+fi
 if [ ! -f "$C/fonts/fonts.css" ]; then
   echo "Fetching fonts (Rozha One, Rajdhani — SIL Open Font License)…"
   mkdir -p "$C/fonts"
@@ -37,7 +41,8 @@ fi
 
 echo "Assembling game assets…"
 W="$B/apk/assets/www"
-mkdir -p "$W/src" "$W/vendor/three/build" "$W/vendor/three/examples/jsm" "$W/fonts"
+mkdir -p "$W/src" "$W/vendor/three/build" "$W/vendor/three/examples/jsm" "$W/vendor/peerjs" "$W/fonts"
+cp "$C/peerjs/package/dist/peerjs.min.js" "$W/vendor/peerjs/"
 cp "$ROOT"/src/*.js "$W/src/"
 cp "$C/three/package/build/three.module.js" "$W/vendor/three/build/"
 for d in postprocessing shaders environments utils; do cp -r "$C/three/package/examples/jsm/$d" "$W/vendor/three/examples/jsm/"; done

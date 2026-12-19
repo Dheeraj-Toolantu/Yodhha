@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { ROSTER, ARENAS, byId } from './data.js';
 
-// Local Wi-Fi multiplayer.
+// Multiplayer: Wi-Fi (Android app) and internet battles (any browser or the app).
 //
-// Transport: on Android the app exposes window.YoddhaNet (Java): a TCP socket between
+// Internet: WebRTC data channel between the two players, set up through the public
+// PeerJS signalling server. The host gets a short room code; the rival types it in.
+// Override the signalling server with ?peerhost=&peerport=&peersecure=0&peerpath=,
+// and add a TURN relay with ?turn=turn:host:port&turnuser=&turnpass= if needed.
+//
+// Wi-Fi transport: on Android the app exposes window.YoddhaNet (Java): a TCP socket between
 // two phones on the same network plus UDP broadcast so phones find each other. For
 // development on the web, ?lan=test uses a BroadcastChannel between two browser tabs.
 //
@@ -57,6 +62,95 @@ class LoopTransport {
   send(obj) { if (this.peer) this.ch.postMessage({ k: 'msg', from: this.id, to: this.peer, m: JSON.stringify(obj) }); }
   close() { if (this.peer) this.ch.postMessage({ k: 'close', from: this.id, to: this.peer }); this.peer = null; this.role = null; clearInterval(this.bt); }
   localIp() { return this.id; }
+}
+
+// Internet: PeerJS (WebRTC). Loaded on demand.
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const ID_PREFIX = 'yoddha2-';
+let peerLib = null;
+function loadScript(src) {
+  return new Promise((ok, fail) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = fail; document.head.appendChild(e); });
+}
+function loadPeer() {
+  if (window.Peer) return Promise.resolve(window.Peer);
+  return (peerLib ||= loadScript('./vendor/peerjs/peerjs.min.js')
+    .catch(() => loadScript('https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'))
+    .then(() => { if (!window.Peer) throw new Error('no Peer'); return window.Peer; })
+    .catch((e) => { peerLib = null; throw e; }));
+}
+export function normCode(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1').slice(0, 5); }
+function newCode() { let c = ''; for (let i = 0; i < 5; i++) c += CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]; return c; }
+
+class InternetTransport {
+  constructor() { this.kind = 'internet'; this.peer = null; this.conn = null; this.gen = 0; }
+  get available() { return typeof RTCPeerConnection !== 'undefined'; }
+  emit(type, data) { window.__net?.on(type, data, this); }
+  options() {
+    const q = new URLSearchParams(location.search);
+    const ice = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+    if (q.get('turn')) ice.push({ urls: q.get('turn'), username: q.get('turnuser') || '', credential: q.get('turnpass') || '' });
+    const o = { debug: 0, config: { iceServers: ice } };
+    if (q.get('peerhost')) {
+      o.host = q.get('peerhost'); o.port = +(q.get('peerport') || 443); o.secure = q.get('peersecure') !== '0'; o.path = q.get('peerpath') || '/';
+    }
+    return o;
+  }
+  friendly(e) {
+    const t = e?.type;
+    if (t === 'peer-unavailable') return 'No room with that code. Check the code and try again.';
+    if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Could not reach the battle server. Check your internet connection.';
+    if (t === 'browser-incompatible') return 'This browser does not support internet battles.';
+    return 'Connection failed' + (t ? ` (${t})` : '') + '.';
+  }
+  async start(id) {
+    const gen = ++this.gen;
+    const Peer = await loadPeer().catch(() => null);
+    if (gen !== this.gen) return null;
+    if (!Peer) { this.emit('error', { message: 'Could not load the online module. Check your internet connection.' }); return null; }
+    try { this.peer?.destroy(); } catch (e) {}
+    const p = id ? new Peer(id, this.options()) : new Peer(this.options());
+    this.peer = p;
+    p.on('error', (e) => { if (gen === this.gen) this.onPeerError(e, gen); });
+    p.on('disconnected', () => { if (gen === this.gen && !p.destroyed && this.role === 'host' && !this.conn) setTimeout(() => gen === this.gen && !p.destroyed && p.reconnect(), 1500); });
+    return p;
+  }
+  onPeerError(e, gen) {
+    if (e.type === 'unavailable-id' && this.role === 'host') { this.host(); return; } // code taken: pick another
+    if (this.conn?.open && e.type !== 'peer-unavailable') return; // signalling hiccup after we're connected
+    this.emit('error', { message: this.friendly(e) });
+    this.shutdown();
+  }
+  bind(conn, gen) {
+    this.conn = conn;
+    let opened = false;
+    const failT = setTimeout(() => { if (!opened && gen === this.gen) { this.emit('error', { message: 'Could not connect to your rival. One of your networks may block direct connections – try another Wi-Fi or mobile data.' }); this.shutdown(); } }, 20000);
+    conn.on('open', () => { if (gen !== this.gen) return; opened = true; clearTimeout(failT); this.emit('connected', { ip: this.code }); });
+    conn.on('data', (d) => { if (gen === this.gen) this.emit('msg', d); });
+    conn.on('close', () => { clearTimeout(failT); if (gen === this.gen && opened) { this.conn = null; this.emit('closed', {}); } });
+    conn.on('error', () => {});
+  }
+  async host() {
+    this.role = 'host'; this.code = newCode();
+    const p = await this.start(ID_PREFIX + this.code); if (!p) return;
+    const gen = this.gen;
+    p.on('open', () => { if (gen === this.gen) this.emit('hosting', { code: this.code }); });
+    p.on('connection', (c) => {
+      if (gen !== this.gen) return;
+      if (this.conn) { c.on('open', () => c.close()); return; } // room is full
+      this.bind(c, gen);
+    });
+  }
+  async join(code) {
+    this.role = 'client'; this.code = normCode(code);
+    const p = await this.start(null); if (!p) return;
+    const gen = this.gen;
+    p.on('open', () => { if (gen === this.gen) this.bind(p.connect(ID_PREFIX + this.code, { reliable: true, serialization: 'raw' }), gen); });
+  }
+  discover() {}
+  send(obj) { if (this.conn?.open) try { this.conn.send(JSON.stringify(obj)); } catch (e) { console.warn(e); } }
+  shutdown() { this.gen++; const c = this.conn, p = this.peer; this.conn = this.peer = null; try { c?.close(); } catch (e) {} try { p?.destroy(); } catch (e) {} }
+  close() { this.role = null; this.shutdown(); }
+  localIp() { return this.code; }
 }
 
 // ------------------------------------------------------------------ helpers
@@ -156,7 +250,9 @@ export class Net {
   constructor(game) {
     this.g = game;
     const test = /[?&]lan=test/.test(location.search);
-    this.t = window.YoddhaNet ? new AndroidTransport() : test ? new LoopTransport() : null;
+    this.lan = window.YoddhaNet ? new AndroidTransport() : test ? new LoopTransport() : null;
+    this.inet = new InternetTransport();
+    this.t = this.lan || this.inet;
     this.name = (game.save.settings.netName || (window.YoddhaNet?.deviceName?.() || 'Warrior')).slice(0, 16);
     this.state = 'idle'; // idle | hosting | joining | room | match
     this.role = null; this.found = new Map();
@@ -165,18 +261,23 @@ export class Net {
     this.delay = 3;
     window.__net = this;
   }
-  get supported() { return !!this.t; }
+  get supported() { return !!this.lan; }
+  get online() { return this.t === this.inet; }
   get active() { return this.state === 'match'; }
 
   // Events from the transport.
-  on(type, data) {
+  on(type, data, src) {
     try {
+      if ((src || this.lan) !== this.t && type !== 'found') return; // event from the transport we're not using
       if (type === 'found') { if (this.found.get(data.ip) !== data.name) { this.found.set(data.ip, data.name); this.renderList(); } }
       else if (type === 'connected') this.connected(data);
       else if (type === 'msg') { const arr = Array.isArray(data) ? data : [data]; for (const s of arr) this.msg(typeof s === 'string' ? JSON.parse(s) : s); }
       else if (type === 'closed') this.peerLost('Your rival left the battle.');
-      else if (type === 'error') this.status(data.message || 'Connection failed', true);
-      else if (type === 'hosting') this.status(`Waiting for a rival… Your address: ${data.ip}`);
+      else if (type === 'error') this.failed(data.message || 'Connection failed');
+      else if (type === 'hosting') {
+        if (data.code) { this.code = data.code; this.renderRoom(); this.status('Room ready! Send the code to your rival.'); }
+        else this.status(`Waiting for a rival… Your address: ${data.ip}`);
+      }
     } catch (e) { console.error(e); }
   }
   send(o) { this.t?.send(o); }
@@ -184,17 +285,55 @@ export class Net {
   // ---------- lobby
   open() {
     this.g.show('online');
-    $('#olNo').hidden = this.supported; $('#olStart').hidden = !this.supported; $('#olRoom').hidden = true;
+    this.t = this.lan || this.inet;
+    $('#olNo').hidden = this.supported; $('#olLan').hidden = !this.supported; $('#olStart').hidden = false; $('#olRoom').hidden = true;
     $('#olName').value = this.name;
+    $('#olCodeIn').value = '';
+    if (!this.inet.available) { $('#olInet').hidden = true; }
+    this.status(this.supported ? 'Play anyone over the internet with a room code, or a phone on your Wi-Fi.' : 'Create a room and send the code to a friend, or join theirs.');
     if (!this.supported) return;
     this.found.clear(); this.renderList();
-    this.t.discover(true);
-    this.status('Both phones must be on the same Wi-Fi network (or one phone\'s hotspot).');
-    if (this.t.kind === 'android') $('#olMyIp').textContent = 'This phone: ' + (this.t.localIp() || 'no Wi-Fi');
+    this.lan.discover(true);
+    if (this.lan.kind === 'android') $('#olMyIp').textContent = 'This phone: ' + (this.lan.localIp() || 'no Wi-Fi');
+  }
+  use(t) { this.t = t; if (t !== this.lan) this.lan?.discover(false); }
+  failed(text) {
+    // A connection attempt failed: go back to the start of the lobby.
+    if (this.state === 'match') return this.peerLost(text);
+    this.t?.close(); this.state = 'idle'; this.role = null; this.rival = null; this.code = null;
+    $('#olStart').hidden = false; $('#olRoom').hidden = true;
+    this.status(text, true);
+    if (this.supported) this.lan.discover(true);
+  }
+  copyCode() {
+    if (!this.code) return;
+    const done = () => this.g.toast('Room code copied');
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(this.code).then(done, () => this.g.toast('Code: ' + this.code));
+    else this.g.toast('Code: ' + this.code);
+  }
+  shareCode() {
+    if (!this.code || !navigator.share) return;
+    const url = location.protocol.startsWith('http') && !location.host.includes('androidplatform') ? location.origin + location.pathname : 'https://yoddha.expo.app/';
+    navigator.share({ title: 'YODDHA battle', text: `Fight me in YODDHA! Open Online battle → Join with code ${this.code}`, url }).catch(() => {});
+  }
+  hostOnline() {
+    this.leave(true); this.use(this.inet);
+    this.role = 'host'; this.state = 'hosting'; this.code = null;
+    this.status('Creating a room…');
+    this.inet.host();
+    this.showRoom();
+  }
+  joinOnline(code) {
+    code = normCode(code);
+    if (code.length !== 5) { this.status('Room codes have 5 letters and numbers.', true); return; }
+    this.leave(true); this.use(this.inet);
+    this.role = 'client'; this.state = 'joining'; this.code = code;
+    this.status(`Joining room ${code}…`);
+    this.inet.join(code);
   }
   setName(v) { this.name = (v || 'Warrior').slice(0, 16); this.g.save.settings.netName = this.name; this.g.persist(); }
   hostGame() {
-    this.leave(true);
+    this.leave(true); this.use(this.lan);
     this.role = 'host'; this.state = 'hosting';
     const ip = this.t.host();
     this.status(`Waiting for a rival to join… Your address: ${ip}`);
@@ -202,29 +341,33 @@ export class Net {
   }
   joinGame(ip) {
     if (!ip) return;
-    this.leave(true);
+    this.leave(true); this.use(this.lan);
     this.role = 'client'; this.state = 'joining';
     this.status('Connecting…');
     this.t.discover(false);
     this.t.join(ip);
   }
   connected() {
-    this.state = 'room'; this.t.discover(false);
-    this.rival = null; this.ready = false; this.rivalReady = false;
+    this.state = 'room'; this.lan?.discover(false);
+    this.rival = null; this.ready = false; this.rivalReady = false; this.rtts = [];
     this.send({ t: 'hello', v: PROTO, name: this.name, pick: this.pick });
-    this.pingT0 = performance.now(); this.send({ t: 'ping', at: this.pingT0 });
+    this.ping();
+    clearInterval(this.pingT); this.pingT = setInterval(() => { if (this.state === 'room') this.ping(); else if (this.state === 'idle') clearInterval(this.pingT); }, 1500);
     this.showRoom();
     this.status('Connected! Choose your warrior and press Ready.');
     this.g.audio.play('uiBig');
   }
+  ping() { this.send({ t: 'ping', at: performance.now() }); }
+  get rtt() { return this.rtts?.length ? Math.max(...this.rtts) : null; }
   leave(silent) {
     if (this.t && this.state !== 'idle') { this.send({ t: 'leave' }); this.t.close(); }
+    clearInterval(this.pingT); this.code = null;
     this.state = 'idle'; this.role = null; this.rival = null; this.ready = this.rivalReady = false;
     if (!silent) this.g.toMenu();
   }
   peerLost(text) {
     const wasMatch = this.state === 'match';
-    this.state = 'idle'; this.t?.close(); this.rival = null;
+    this.state = 'idle'; this.t?.close(); this.rival = null; this.code = null; clearInterval(this.pingT);
     if (wasMatch || this.g.match?.cfg.online) { this.g.endMatchCleanup(); }
     this.g.toast(text);
     this.open();
@@ -247,11 +390,15 @@ export class Net {
   }
   renderRoom() {
     const host = this.role === 'host';
+    const cb = $('#olCodeBox');
+    cb.hidden = !(this.online && host && !this.rival);
+    $('#olCode').textContent = this.code || '·····';
+    $('#olCopy').disabled = !this.code;
     document.querySelectorAll('.olPick').forEach((b) => b.classList.toggle('on', b.dataset.id === this.pick.id));
     const def = byId(this.pick.id);
     $('#olSkin').textContent = 'Colours: ' + (def.skins[this.pick.skin]?.label || 'Classic');
     $('#olArena').disabled = !host || this.ready;
-    $('#olRival').innerHTML = this.rival ? `<b>${esc(this.rival.name)}</b> picked <b>${esc(byId(this.rival.pick.id)?.name || '?')}</b> ${this.rivalReady ? '<span class="olOk">READY</span>' : '<span class="note">choosing…</span>'}` : '<span class="note">No rival yet</span>';
+    $('#olRival').innerHTML = this.rival ? `<b>${esc(this.rival.name)}</b> picked <b>${esc(byId(this.rival.pick.id)?.name || '?')}</b> ${this.rivalReady ? '<span class="olOk">READY</span>' : '<span class="note">choosing…</span>'}${this.rtt != null ? ` <span class="note">· ping ${Math.round(this.rtt)} ms</span>` : ''}` : '<span class="note">No rival yet</span>';
     const rb = $('#olReady');
     rb.disabled = !this.rival; rb.textContent = this.ready ? 'Cancel ready' : 'Ready!';
     rb.classList.toggle('main', !this.ready);
@@ -272,8 +419,9 @@ export class Net {
   setArena(id) { this.arena = id; this.send({ t: 'arena', id }); }
   maybeStart() {
     if (this.role !== 'host' || !this.ready || !this.rivalReady || this.state !== 'room') return;
-    const rtt = this.rtt || 30;
-    const delay = Math.max(2, Math.min(8, Math.ceil(rtt / 2 / 16.7) + 2));
+    const rtt = this.rtt || (this.online ? 120 : 30);
+    // Inputs are sent this many frames ahead, enough to cover one-way latency plus jitter.
+    const delay = Math.max(2, Math.min(this.online ? 12 : 8, Math.ceil(rtt / 2 / 16.7) + (this.online ? 3 : 2)));
     const s = this.g.save.settings;
     const cfg = { t: 'start', seed: (Math.random() * 2 ** 31) | 0, arena: this.arena, rounds: s.rounds || 2, time: s.time || 60, delay, picks: [this.pick, this.rival.pick], names: [this.name, this.rival.name] };
     this.send(cfg); this.begin(cfg);
@@ -284,9 +432,11 @@ export class Net {
     switch (o.t) {
       case 'hello':
         if (o.v !== PROTO) { this.status('Your rival has a different game version. Update both phones.', true); return; }
-        this.rival = { name: o.name, pick: o.pick }; this.renderRoom(); break;
+        this.rival = { name: o.name, pick: o.pick }; this.renderRoom();
+        if (this.online) this.status('Connected! Choose your warrior and press Ready.');
+        break;
       case 'ping': this.send({ t: 'pong', at: o.at }); break;
-      case 'pong': this.rtt = performance.now() - o.at; break;
+      case 'pong': (this.rtts ||= []).push(performance.now() - o.at); if (this.rtts.length > 5) this.rtts.shift(); if (this.state === 'room') this.renderRoom(); break;
       case 'pick': if (this.rival) { this.rival.pick = o.pick; this.renderRoom(); } break;
       case 'ready': if (this.rival) { this.rivalReady = o.on; if (o.pick) this.rival.pick = o.pick; this.renderRoom(); this.maybeStart(); } break;
       case 'arena': this.arena = o.id; if ($('#olArena')) $('#olArena').value = o.id; break;
