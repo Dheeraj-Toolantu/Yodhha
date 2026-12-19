@@ -179,7 +179,7 @@ export function unpackInput(q, I) {
 }
 
 // --- state snapshot (for resync) and checksum
-const F_SKIP = new Set(['g', 'def', 'opts', 'model', 'poses', 'cur', 'tmp', 'moves', 'trail', 'clones', 'move', 'idx', 'accent', 'boss', 'maxHp', 'radius', 'time', 'gait', 'flash', 'comboShow', 'ultPose']);
+const F_SKIP = new Set(['g', 'def', 'opts', 'model', 'poses', 'cur', 'tmp', 'moves', 'trail', 'clones', 'move', 'idx', 'accent', 'boss', 'maxHp', 'radius', 'time', 'gait', 'flash', 'comboShow', 'ultPose', 'marker']);
 function ser(v, fighters) {
   if (v === null || v === undefined) return null;
   if (typeof v !== 'object') return v;

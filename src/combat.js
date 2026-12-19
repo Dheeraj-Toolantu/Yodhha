@@ -45,6 +45,14 @@ export class Fighter {
     }
     this.reset(0);
   }
+  // Glowing ring on the floor, so players can tell two copies of the same warrior apart.
+  addMarker(color) {
+    const r = this.radius;
+    const geo = new THREE.RingGeometry(r * 1.45, r * 1.85, 48); geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    this.marker = new THREE.Mesh(geo, mat); this.marker.renderOrder = 2;
+    this.g.scene.add(this.marker);
+  }
   dispose() {
     const free = (mdl) => {
       this.g.scene.remove(mdl.root);
@@ -52,6 +60,7 @@ export class Fighter {
       new Set(Object.values(mdl.M).filter((m) => m && m.isMaterial)).forEach((m) => m.dispose());
     };
     free(this.model); this.trail.dispose(this.g.scene);
+    if (this.marker) { this.g.scene.remove(this.marker); this.marker.geometry.dispose(); this.marker.material.dispose(); }
     if (this.clones) this.clones.forEach(free);
   }
   reset(x) {
@@ -424,6 +433,10 @@ export class Fighter {
     const root = this.model.root;
     root.position.copy(this.pos); root.rotation.y = this.yaw;
     root.visible = !this.hidden;
+    if (this.marker) {
+      this.marker.position.set(this.pos.x, 0.035, this.pos.z); this.marker.visible = !this.hidden;
+      this.marker.material.opacity = 0.55 + 0.25 * Math.sin(this.time * 4);
+    }
     // Hit flash and armour glow
     const fl = Math.max(0, this.flash);
     const armorK = this.armor ? 0.5 + Math.sin(this.time * 40) * 0.2 : 0;
@@ -689,10 +702,19 @@ export class Match {
     this.g = game; this.cfg = cfg;
     this.rng = makeRng(cfg.seed ?? (Math.random() * 2 ** 31) | 0);
     this.radius = 8.5;
+    // Mirror match: never two identical warriors. The second one wears other colours,
+    // and both get a floor ring: blue for you (player 1 in local versus), red for the opponent.
+    const mirror = cfg.p1.def.id === cfg.p2.def.id;
+    let skin2 = cfg.p2.skin || 0;
+    if (mirror && skin2 === (cfg.p1.skin || 0) && !cfg.p2.opts?.boss) skin2 = (skin2 + 1) % cfg.p2.def.skins.length;
     this.fighters = [
       new Fighter(game, cfg.p1.def, 0, cfg.p1.skin, cfg.p1.opts),
-      new Fighter(game, cfg.p2.def, 1, cfg.p2.skin, cfg.p2.opts),
+      new Fighter(game, cfg.p2.def, 1, skin2, cfg.p2.opts),
     ];
+    if (mirror) {
+      const me = cfg.online ? (game.net?.localIdx ?? 0) : 0;
+      this.fighters.forEach((f) => f.addMarker(f.idx === me ? 0x3ab0ff : 0xff3b3b));
+    }
     this.ctrl = [cfg.p1.ctrl, cfg.p2.ctrl];
     this.projectiles = [];
     this.round = 0; this.roundsToWin = cfg.rounds || 2; this.roundTime = cfg.time || 60;
