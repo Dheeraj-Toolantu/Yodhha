@@ -194,6 +194,19 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
 .ach div{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:4px 8px;border-radius:4px;background:rgba(0,0,0,.25)}
 .ach div.got{background:rgba(242,193,78,.14);color:var(--gold)}
 .note{font-size:13px;color:var(--dim);font-weight:500}
+#online{display:none;align-items:center;justify-content:center;background:rgba(8,4,6,.55)}
+#online.show{display:flex}
+.ol h3{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);margin:12px 0 6px;font-family:Rajdhani,sans-serif}
+.olRow{display:flex;align-items:center;gap:10px;margin:8px 0;font-weight:600}
+.olRow input,.olRow select{flex:1;min-width:0;padding:8px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.4);color:inherit;font:inherit}
+#olList{display:flex;flex-wrap:wrap;gap:8px;min-height:30px}
+#olPicks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.olPick{padding:8px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);font-weight:700;font-size:15px;display:flex;flex-direction:column;align-items:center}
+.olPick small{font-weight:500;font-size:11px;color:var(--dim)}
+.olPick.on{border-color:var(--c);box-shadow:0 0 0 1px var(--c) inset,0 0 14px -4px var(--c);background:rgba(255,255,255,.06)}
+.olOk{color:#7dffa0;font-weight:700;margin-left:6px}
+#netWait{position:fixed;top:30%;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:6px;background:rgba(0,0,0,.65);color:#ffe7a8;font-weight:700;letter-spacing:.06em;display:none;z-index:60}
+#netWait.show{display:block}
 #rotate{align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:12px;background:rgba(8,4,10,.92);z-index:20}
 .phone{width:60px;height:100px;border:3px solid var(--gold);border-radius:10px;animation:rot 2s infinite}
 @keyframes rot{40%,60%{transform:rotate(-90deg)}}
@@ -249,7 +262,7 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
     <button class="mbtn" data-go="practice">Practice <small>Free play with a dummy</small></button>
     <button class="mbtn" data-go="legends">Legends <small>Roster, mastery, achievements</small></button>
     <button class="mbtn" data-go="settings">Settings</button>
-    <button class="mbtn off" data-go="online" aria-disabled="true">Online battle <small>Needs game servers, not in this build</small></button>
+    <button class="mbtn" data-go="online">Wi-Fi battle <small>Two phones on the same Wi-Fi</small></button>
   </nav>
   <div class="profile"><div class="lvl" id="pLvl">1</div><div><div style="font-size:13px">Warrior level</div><div class="xpbar"><i id="pXp" style="width:0"></i></div></div></div>
   <button class="iconbtn" id="fsBtn">Full screen</button>
@@ -304,6 +317,31 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
   <button class="tb" data-act="special" style="--s:58px;--r:28px;--b:190px">Special</button>
   <button class="tb" data-act="ult" style="--s:62px;--r:100px;--b:192px">Astra</button>
 </section>
+
+<section id="online" class="screen"><div class="panel ol">
+  <h2>Wi-Fi Battle</h2>
+  <div id="olNo"><p>Wi-Fi battles run in the <b>YODDHA Android app</b>: install it on two phones, join the same Wi-Fi network (or turn on one phone's hotspot), then pick <i>Wi-Fi battle</i> on both.</p><p class="note">Browsers cannot open local network connections, so this mode is not available on the web version.</p></div>
+  <div id="olStart">
+    <label class="olRow">Your name <input id="olName" maxlength="16" autocomplete="off"></label>
+    <div class="row"><button class="btn main" id="olHost">Host a battle</button></div>
+    <h3>Battles on this Wi-Fi</h3>
+    <div id="olList"></div>
+    <label class="olRow">Or join by address <input id="olIp" placeholder="192.168.1.20" inputmode="decimal" autocomplete="off"><button class="btn" id="olJoinIp">Join</button></label>
+    <p class="note" id="olMyIp"></p>
+  </div>
+  <div id="olRoom" hidden>
+    <h3>Your warrior</h3>
+    <div id="olPicks"></div>
+    <div class="row" style="justify-content:flex-start"><button class="btn" id="olSkin">Colours</button>
+      <label class="olRow" style="margin:0">Arena <select id="olArena"></select></label></div>
+    <h3>Rival</h3><p id="olRival"></p>
+    <div class="row"><button class="btn main" id="olReady">Ready!</button><button class="btn" id="olLeave">Leave room</button></div>
+  </div>
+  <p class="note" id="olStatus"></p>
+  <div class="row"><button class="btn" id="olBack">Back to menu</button></div>
+</div></section>
+
+<div id="netWait">Waiting for your rival…</div>
 
 <section id="pause" class="screen overlay"><div class="panel">
   <h2>Paused</h2>

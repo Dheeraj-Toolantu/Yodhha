@@ -11,6 +11,7 @@ import { AudioEngine } from './audio.js';
 import { Input } from './input.js';
 import { AI, dummyInput } from './ai.js';
 import { Match, Fighter } from './combat.js';
+import { Net, unpackInput } from './net.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -104,7 +105,9 @@ class Game {
     this.fx = new FX(this.scene);
     this.cam = new CamCtl(this.camera, this);
     this.applySettings();
+    this.net = new Net(this);
     this.bindUI();
+    this.bindOnline();
     this.last = performance.now();
     requestAnimationFrame((t) => this.loop(t));
   }
@@ -194,7 +197,7 @@ class Game {
     $('#pMoves').onclick = () => this.showMoves(this.match?.fighters[0].def);
     $('#pSettings').onclick = () => this.openSettings();
     $('#pRestart').onclick = () => { this.togglePause(false); this.startMatch(this.lastCfg); };
-    $('#pQuit').onclick = () => { this.togglePause(false); this.endMatchCleanup(); this.toMenu(); };
+    $('#pQuit').onclick = () => { const online = this.match?.cfg.online; this.togglePause(false); this.endMatchCleanup(); if (online) { this.net.leave(true); this.net.open(); } else this.toMenu(); };
     $('#tutSkip').onclick = () => this.tutorialAdvance(true);
     $('#pracReset').onclick = () => { if (this.match) { this.match.fighters[0].reset(-2.4); this.match.fighters[1].reset(2.4); this.match.fighters.forEach((f) => f.setState('idle')); } };
     $('#pracMoves').onclick = () => this.showMoves(this.match?.fighters[0].def);
@@ -291,7 +294,7 @@ class Game {
     $('#pLvl').textContent = li.level; $('#pXp').style.width = (li.cur / li.need * 100) + '%';
   }
   menuGo(go) {
-    if (go === 'online') { this.toast('Online battles need dedicated game servers, which are not part of this build.'); return; }
+    if (go === 'online') return this.net.open();
     if (go === 'settings') return this.openSettings();
     if (go === 'legends') return this.showLegends();
     if (go === 'tutorial') return this.openSelect({ mode: 'tutorial' });
@@ -410,6 +413,11 @@ class Game {
     this.show('hud');
     $('#n0').textContent = cfg.p1.def.name; $('#n1').textContent = cfg.p2.opts?.boss ? cfg.p2.def.name + ' Unbound' : cfg.p2.def.name;
     $('#t0').textContent = cfg.mode === 'versus' ? 'P1' : ''; $('#t1').textContent = cfg.mode === 'versus' ? 'P2' : cfg.p2.ctrl.type === 'ai' ? 'CPU' : '';
+    if (cfg.online) {
+      const L = this.net.localIdx;
+      $('#n0').textContent = cfg[L ? 'p2' : 'p1'].def.name; $('#n1').textContent = cfg[L ? 'p1' : 'p2'].def.name;
+      $('#t0').textContent = 'YOU'; $('#t1').textContent = (cfg.names?.[1 - L] || 'RIVAL').toUpperCase();
+    }
     $('#prac').classList.toggle('show', cfg.mode === 'practice');
     if (cfg.mode === 'practice') { $('#pracMode').value = 'stand'; $('#pracInf').checked = true; }
     $('#tut').classList.toggle('show', cfg.mode === 'tutorial');
@@ -429,6 +437,8 @@ class Game {
   }
   togglePause(on) {
     if (!this.match) return;
+    if (this.match.cfg.online) { this.paused = false; this.overlay('pause', on); $('#pRestart').hidden = true; return; }
+    $('#pRestart').hidden = false;
     this.paused = on; this.overlay('pause', on);
     if (!on) { this.overlay('moves', false); this.overlay('settings', false); }
   }
@@ -442,6 +452,8 @@ class Game {
       for (const k of ['light', 'heavy', 'block', 'dodge', 'jump', 'special', 'ult']) I[k] = s[k];
     } else if (ctrl.type === 'ai') {
       Object.assign(I, ctrl.ai.think(f, opp, match));
+    } else if (ctrl.type === 'net') {
+      unpackInput(this.net.inputs[ctrl.idx].get(match.frame) || [0, 0, 0], I);
     } else if (ctrl.type === 'script') {
       Object.assign(I, ctrl.get(f, opp, match));
     } else {
@@ -449,9 +461,43 @@ class Game {
     }
   }
 
+  // Local player's input in world space (for online play, sampled ahead of time).
+  sampleLocal() {
+    const s = this.input.read(0);
+    const R = this.cam.right, F = this.cam.fwd;
+    const I = { mx: R.x * s.x + F.x * s.y, mz: R.z * s.x + F.z * s.y };
+    for (const k of ['light', 'heavy', 'block', 'dodge', 'jump', 'special', 'ult']) I[k] = s[k];
+    return I;
+  }
+  // Android Back button: returns true when the game handled it.
+  androidBack() {
+    if ($('#results.show') || $('#confirm.show')) return true;
+    for (const id of ['moves', 'settings', 'legends']) if ($('#' + id).classList.contains('show')) { this.overlay(id, false); if (id === 'settings') this.applySettings(true); return true; }
+    if (this.match) { this.togglePause(!$('#pause').classList.contains('show')); return true; }
+    if (this.screen === 'online') { this.net.leave(true); this.toMenu(); return true; }
+    if (this.screen && this.screen !== 'menu' && this.screen !== 'title') { this.toMenu(); return true; }
+    return false;
+  }
+  masteryOf(id) { return masteryLevel(this.save.mastery[id]); }
+  get localIdx() { return this.match?.cfg.online ? this.net.localIdx : 0; }
+
+  bindOnline() {
+    const n = this.net;
+    $('#olHost').onclick = () => { this.audio.play('ui'); n.hostGame(); };
+    $('#olJoinIp').onclick = () => { this.audio.play('ui'); n.joinGame($('#olIp').value.trim()); };
+    $('#olName').onchange = (e) => n.setName(e.target.value.trim());
+    $('#olSkin').onclick = () => { this.audio.play('ui'); n.cycleSkin(); };
+    $('#olReady').onclick = () => n.toggleReady();
+    $('#olArena').onchange = (e) => n.setArena(e.target.value);
+    $('#olLeave').onclick = () => { this.audio.play('ui'); n.leave(true); n.open(); };
+    $('#olBack').onclick = () => { this.audio.play('ui'); n.leave(true); this.toMenu(); };
+  }
+
   // Callbacks from the match
   onRoundStart(m) {
     this.cam.side = Math.random() < 0.5 ? 1 : -1; this.cam.set('intro');
+    // Each player sees their own warrior on the left.
+    if (m.cfg.online) this.cam.pos.set(0, 2.4, this.net.localIdx === 1 ? -9 : 9);
     if (m.cfg.mode === 'practice' || m.cfg.mode === 'tutorial') { m.stateT = 98; return; }
     const last = m.fighters.some((f) => f.wins === m.roundsToWin - 1) && m.fighters.every((f) => f.wins === m.roundsToWin - 1);
     this.banner(last ? 'FINAL<br>ROUND' : `ROUND ${m.round}`, 1400);
@@ -487,8 +533,8 @@ class Game {
   // ---------------------------------------------------------------- results & progression
   showResults(res) {
     const m = this.match; if (!m) return;
-    const cfg = m.cfg; const me = m.fighters[0], foe = m.fighters[1];
-    const won = res.winner === 0;
+    const cfg = m.cfg; const L = cfg.online ? this.net.localIdx : 0; const me = m.fighters[L], foe = m.fighters[1 - L];
+    const won = res.winner === L;
     const mult = { easy: 0.8, normal: 1, hard: 1.3, legend: 1.6 }[cfg.diff] || 1;
     let xp = 0, lines = [];
     if (cfg.mode !== 'versus') {
@@ -512,11 +558,15 @@ class Game {
       <div class="res-grid"><div><b>${me.stats.maxCombo}</b><span>Best combo</span></div><div><b>${Math.round(foe.stats.damageTaken)}</b><span>Damage dealt</span></div><div><b>${me.stats.parries}</b><span>Parries</span></div></div>
       ${cfg.mode !== 'versus' ? `<div class="stat"><span>+${xp} XP</span><div class="xpbar" style="width:100%"><i style="width:${li.cur / li.need * 100}%"></i></div></div><p class="note">Level ${li.level} · ${li.cur} / ${li.need} XP</p>` : ''}
       ${lines.map((l) => `<div class="unl">${esc(l)}</div>`).join('')}
-      <div class="row">${story ? (won ? '<button class="btn main" id="rNext">Continue story</button>' : '<button class="btn main" id="rRetry">Try again</button>') : '<button class="btn main" id="rAgain">Rematch</button>'}
-      ${!story ? '<button class="btn" id="rChar">Change fighters</button>' : ''}<button class="btn" id="rMenu">Main menu</button></div>`;
+      ${cfg.online ? `<p class="note" id="rStatus" style="text-align:center"></p><div class="row"><button class="btn main" id="rNetAgain">Rematch</button><button class="btn" id="rNetRoom">Change fighters</button><button class="btn" id="rNetLeave">Leave</button></div>` : `<div class="row">${story ? (won ? '<button class="btn main" id="rNext">Continue story</button>' : '<button class="btn main" id="rRetry">Try again</button>') : '<button class="btn main" id="rAgain">Rematch</button>'}
+      ${!story ? '<button class="btn" id="rChar">Change fighters</button>' : ''}<button class="btn" id="rMenu">Main menu</button></div>`}`;
     this.overlay('results');
     const bind = (id, fn) => { const b = $(id); if (b) b.onclick = () => { this.audio.play('ui'); this.overlay('results', false); fn(); }; };
     bind('#rAgain', () => this.startMatch(this.lastCfg));
+    const nb = (id, fn) => { const b = $(id); if (b) b.onclick = () => { this.audio.play('ui'); fn(); }; };
+    nb('#rNetAgain', () => this.net.requestRematch());
+    nb('#rNetRoom', () => this.net.backToRoom());
+    nb('#rNetLeave', () => { this.overlay('results', false); this.endMatchCleanup(); this.net.leave(true); this.net.open(); });
     bind('#rRetry', () => this.storyStage());
     bind('#rNext', () => { this.storyS.stage++; this.storyStage(); });
     bind('#rChar', () => { const mode = cfg.mode; this.endMatchCleanup(); this.openSelect({ mode }); });
@@ -668,7 +718,9 @@ class Game {
   // ---------------------------------------------------------------- HUD
   updateHUD() {
     const m = this.match; if (!m) return;
-    m.fighters.forEach((f, i) => {
+    const L = this.localIdx;
+    m.fighters.forEach((f, fi) => {
+      const i = fi ^ L; // HUD slot: your own warrior is always on the left
       const p = Math.max(0, f.hp / f.maxHp);
       this.ghost[i] = this.ghost[i] > p ? (f.hitCombo === 0 || f.state === 'ko' ? Math.max(p, this.ghost[i] - 0.006) : this.ghost[i]) : p;
       const h = $('#h' + i); h.style.width = p * 100 + '%'; h.classList.toggle('low', p < 0.25);
@@ -687,7 +739,7 @@ class Game {
     });
     const t = $('#timer');
     if (m.noTimer) { t.textContent = '∞'; t.classList.add('inf'); } else { t.textContent = Math.max(0, Math.ceil(m.timer / 60)); t.classList.remove('inf'); }
-    const me = m.fighters[0];
+    const me = m.fighters[this.localIdx];
     const ub = document.querySelector('.tb[data-act=ult]'); ub.classList.toggle('ready', me.ult >= 100);
     document.querySelector('.tb[data-act=special]').classList.toggle('ready', me.energy >= 33);
     if (m.cfg.mode === 'practice') {
@@ -703,7 +755,10 @@ class Game {
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.timeScale = 1; }
     const ts = this.paused ? 0 : this.timeScale;
     const sdt = dt * ts;
-    if (this.match && !this.paused) {
+    if (this.match && this.match.cfg.online) {
+      this.net.pump(dt * this.timeScale);
+      const [a, b] = this.match.fighters; a.animate(sdt, b); b.animate(sdt, a);
+    } else if (this.match && !this.paused) {
       this.acc += sdt; let n = 0;
       while (this.acc >= 1 / 60 && n < 5) { this.match.step(); this.acc -= 1 / 60; n++; }
       if (n === 5) this.acc = 0;
