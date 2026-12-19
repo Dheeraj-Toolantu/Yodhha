@@ -208,7 +208,7 @@ function flagstones(s, { seed = 5, tone = [110, 104, 96], rows = 5, wet = 0, pol
       if (wet && bevel > 0.3 && n2 > 0.45) { const mo = (bevel - 0.3) * (n2 - 0.45) * 2.2 * wet; R *= 1 - mo * 0.5; G *= 1 + mo * 0.25; B *= 1 - mo * 0.45; } // moss
       col[i * 4] = R; col[i * 4 + 1] = G; col[i * 4 + 2] = B; col[i * 4 + 3] = 255;
       let ro = 205 - polish * 120 * (0.6 + n * 0.6) - wet * 85 + joint * 40 + chip * 30;
-      ro = ro * (1 - pud) + 14 * pud;
+      ro = ro * (1 - pud) + 58 * pud; // glossy but not mirror: no glare hot spots
       rg[i * 4] = rg[i * 4 + 1] = rg[i * 4 + 2] = Math.max(8, Math.min(255, ro)); rg[i * 4 + 3] = 255;
     }
   }
@@ -457,18 +457,19 @@ export class Arena {
   buildRann(g, q) {
     const D = q.detail ?? 1; // 0 low, 1 medium, 2 high
     const T = D >= 2 ? 1024 : 512;
-    this.scene.fog = new THREE.FogExp2(0xb08466, 0.0095);
-    this.sky = addSky(g, { top: 0x1e1438, mid: 0xff7a34, bot: 0x8a4428, sunDir: new THREE.Vector3(-0.55, 0.055, -0.83), sunCol: 0xffa452, sunSize: 0.0028, clouds: 0.9, cloudCol: 0x5c2a3a, haze: 0.9 });
-    this.hemi = new THREE.HemisphereLight(0xb0a4c8, 0x6a4a36, 1.05); g.add(this.hemi);
+    this.scene.fog = new THREE.FogExp2(0xa48a80, 0.0105); // dusty, slightly cool haze: distance fades and desaturates
+    this.sky = addSky(g, { top: 0x22386e, mid: 0xff8a44, bot: 0x8a5040, sunDir: new THREE.Vector3(-0.55, 0.055, -0.83), sunCol: 0xffa452, sunSize: 0.0028, clouds: 0.9, cloudCol: 0x5c2a3a, haze: 0.9 });
+    this.hemi = new THREE.HemisphereLight(0x98aedc, 0x6a4a36, 1.05); g.add(this.hemi);
     this.sun = sunLight(g, 0xffbc80, 3.0, new THREE.Vector3(-20, 15, -30), q); // low sunset key: rims + long shadows
     // Front key from the camera side (fire-lit camp glow) so faces, gold and cloth read clearly.
     const fill = new THREE.DirectionalLight(0xffd6b0, 1.25); fill.position.set(10, 9, 22); g.add(fill);
-    const sky = new THREE.DirectionalLight(0x8ea4d8, 0.35); sky.position.set(-12, 10, 16); g.add(sky); // cool counter-light
-    this.grade = { contrast: 1.05, sat: 1.04, shadow: 0x2a3650, high: 0xffd6a8, tint: 0.12, vignette: 0.22, exposure: 1.18, lift: 0.035 };
+    const sky = new THREE.DirectionalLight(0x8ea8e0, 0.5); sky.position.set(-12, 10, 16); g.add(sky); // cool counter-light
+    this.grade = { contrast: 1.06, sat: 0.98, shadow: 0x2a4064, high: 0xffd8b0, tint: 0.16, vignette: 0.22, exposure: 1.18, lift: 0.035 };
+    this.rim = { color: 0x9cc0ff, strength: 0.22 }; // cool sky rim: the complement of the sunset key
 
     // --- ground: cracked earth with normal + roughness maps, macro variation, scuff decal
     const earth = crackedEarth(T, 40);
-    const gm = M({ ...earth, color: 0xffffff, roughness: 1, normalScale: new THREE.Vector2(1.1, 1.1) });
+    const gm = M({ ...earth, color: 0xe8e0dc, roughness: 1, normalScale: new THREE.Vector2(1.1, 1.1) });
     macroVariation(gm);
     const gg = new THREE.PlaneGeometry(260, 260, 96, 96); gg.rotateX(-Math.PI / 2);
     { // gentle dunes beyond the arena, flat where people fight
@@ -655,7 +656,8 @@ export class Arena {
   buildTemple(g, q) {
     const D = q.detail ?? 1, T = D >= 2 ? 1024 : 512, R = seeded(41);
     this.scene.fog = new THREE.FogExp2(0x1a2848, 0.019);
-    this.grade = { contrast: 1.03, sat: 1.06, shadow: 0x24345a, high: 0xffd8a4, tint: 0.13, vignette: 0.22, exposure: 1.42, lift: 0.055 };
+    this.grade = { contrast: 1.05, sat: 1.08, shadow: 0x24345a, high: 0xffd8a4, tint: 0.14, vignette: 0.22, exposure: 1.42, lift: 0.05 };
+    this.rim = { color: 0xa8c6ff, strength: 0.24 }; // moonlight rim
     this.sky = addSky(g, { top: 0x02040d, mid: 0x1a2a55, bot: 0x0a0c18, sunDir: new THREE.Vector3(0.45, 0.45, -0.75), sunCol: 0xcfe0ff, sunSize: 0.004, stars: 1.2, clouds: 0.35, cloudCol: 0x101a38, haze: 0.35 });
     this.hemi = new THREE.HemisphereLight(0x6078b8, 0x3a2a1e, 1.15); g.add(this.hemi);
     this.sun = sunLight(g, 0xa8c0ff, 2.0, new THREE.Vector3(18, 22, -28), q); // moon: cool rim light and shadows
@@ -685,7 +687,7 @@ export class Arena {
       for (let k = 0; k < 16; k++) { c.save(); c.rotate((k / 16) * Math.PI * 2); c.lineWidth = 3; c.beginPath(); c.moveTo(0, 120); c.quadraticCurveTo(60, 250, 0, 380); c.quadraticCurveTo(-60, 250, 0, 120); c.stroke(); c.beginPath(); c.moveTo(0, 380); c.quadraticCurveTo(40, 430, 0, 470); c.quadraticCurveTo(-40, 430, 0, 380); c.stroke(); c.restore(); }
       for (let k = 0; k < 8; k++) { c.save(); c.rotate((k / 8) * Math.PI * 2 + 0.2); c.lineWidth = 2; c.beginPath(); c.moveTo(0, 60); c.lineTo(40, 120); c.lineTo(0, 250); c.lineTo(-40, 120); c.closePath(); c.stroke(); c.restore(); }
     }, 1);
-    const mm = new THREE.Mesh(new THREE.PlaneGeometry(17, 17), new THREE.MeshBasicMaterial({ map: mand, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(0xffb84a).multiplyScalar(0.9) }));
+    const mm = new THREE.Mesh(new THREE.PlaneGeometry(17, 17), new THREE.MeshBasicMaterial({ map: mand, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(0xffb84a).multiplyScalar(0.5) }));
     mm.rotation.x = -Math.PI / 2; mm.position.y = 0.015; g.add(mm); this.mandala = mm;
 
     // --- ring of carved pillars: frieze plinth, square-octagonal-round shaft, pot capital, corbels, lintels
@@ -804,12 +806,13 @@ export class Arena {
   buildGhats(g, q) {
     const D = q.detail ?? 1, T = D >= 2 ? 1024 : 512, R = seeded(21);
     this.scene.fog = new THREE.FogExp2(0x34424f, 0.019);
-    this.grade = { contrast: 1.03, sat: 1.0, shadow: 0x2a3a4c, high: 0xffe2c0, tint: 0.12, vignette: 0.22, exposure: 1.38, lift: 0.055 };
+    this.grade = { contrast: 1.05, sat: 1.1, shadow: 0x26405a, high: 0xffd8a8, tint: 0.16, vignette: 0.22, exposure: 1.38, lift: 0.05 };
+    this.rim = { color: 0xcfe2ff, strength: 0.2 }; // overcast sky rim
     this.sky = addSky(g, { top: 0x18222e, mid: 0x4a5866, bot: 0x1a2028, sunDir: new THREE.Vector3(0.2, 0.3, -1), sunCol: 0x8090a0, sunSize: 0.0, clouds: 0.95, cloudCol: 0x2a323c });
     this.hemi = new THREE.HemisphereLight(0x9ab0c8, 0x2a2826, 1.2); g.add(this.hemi); this.hemiBase = 1.2;
     this.sun = sunLight(g, 0xb8c8dc, 1.3, new THREE.Vector3(10, 25, 18), q);
     const fill = new THREE.DirectionalLight(0xffc89a, 0.95); fill.position.set(-6, 6, 20); g.add(fill); // lantern glow on faces
-    const rim = new THREE.DirectionalLight(0x9ab4d8, 0.55); rim.position.set(4, 9, -24); g.add(rim); // cool sky rim from the river
+    const rim = new THREE.DirectionalLight(0x9ab4d8, 0.3); rim.position.set(4, 9, -24); g.add(rim); // cool sky light from the river (kept low: it glints off the puddles)
 
     // --- materials
     const gold = M({ color: 0xd4a23a, metalness: 1, roughness: 0.3 }), brass = M({ color: 0xc9962e, metalness: 1, roughness: 0.3 });
@@ -965,7 +968,7 @@ export class Arena {
     for (const c of this.cloths) waveCloth(c, this.t);
     for (const f of this.fires) if (Math.random() < 0.9) fx.fire(f.p, f.s);
     for (const L of this.flickers) L.intensity = (L.userData.base ??= L.intensity) * (0.82 + Math.random() * 0.25);
-    if (this.mandala) this.mandala.material.opacity = 0.45 + Math.sin(this.t * 1.3) * 0.12;
+    if (this.mandala) this.mandala.material.opacity = 0.42 + Math.sin(this.t * 1.3) * 0.1;
     if (this.water) this.water.material.uniforms.uT.value = this.t;
     if (this.diyas) this.diyas.forEach((d, i) => { d.position.x += dt * 0.3; if (d.position.x > 40) d.position.x = -40; d.position.y = -2.55 + Math.sin(this.t * 2 + i) * 0.04; });
     if (this.boats) for (const b of this.boats) { const p = b.userData.ph; b.position.y = b.userData.y + Math.sin(this.t * 1.3 + p) * 0.06; b.rotation.z = Math.sin(this.t * 1.1 + p) * 0.035; b.rotation.y = b.userData.ry + Math.sin(this.t * 0.3 + p) * 0.05; }

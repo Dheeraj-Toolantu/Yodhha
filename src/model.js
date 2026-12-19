@@ -137,8 +137,27 @@ function taperTube(curve, segs, radial, rFn) {
   return g;
 }
 
+// Character rim light: a fresnel edge glow on fighters only (the arena sets colour and strength), the
+// fighting-game trick that separates characters from the background in any lighting.
+export const RIM = { rimColor: { value: new THREE.Color(0xbfd4ff) }, rimStrength: { value: 0.2 } };
+function addRim(m) {
+  if (!m || !m.isMaterial || m.userData.rim || m.side === THREE.DoubleSide) return m; // thin cloth is seen edge-on: no rim
+  m.userData.rim = true;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.rimColor = RIM.rimColor; sh.uniforms.rimStrength = RIM.rimStrength;
+    sh.fragmentShader = 'uniform vec3 rimColor; uniform float rimStrength;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n  { float fr = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0); float f2 = fr * fr; totalEmissiveRadiance += rimColor * rimStrength * f2 * f2 * diffuseColor.a; }');
+  };
+  m.customProgramCacheKey = () => 'rim1';
+  return m;
+}
 export function makeMaterials(colors, skin) {
   const c = { ...colors, ...(skin || {}) };
+  const M = makeMaterialSet(c);
+  for (const k in M) addRim(M[k]);
+  return M;
+}
+function makeMaterialSet(c) {
   return {
     skin: new THREE.MeshPhysicalMaterial({ color: c.skin, map: skinTexture(), roughness: 0.56, metalness: 0, sheen: 0.18, sheenColor: new THREE.Color(0xff8866), sheenRoughness: 0.45, clearcoat: 0.06, clearcoatRoughness: 0.6 }),
     lip: std({ color: new THREE.Color(c.skin).multiply(new THREE.Color(0xc07a74)), roughness: 0.42 }),
@@ -370,6 +389,7 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   if (opts.shadow) {
     // Shadow clone / boss variant: dark translucent body with glowing edges.
     const dark = std({ color: 0x1a1024, roughness: 0.3, metalness: 0.6, emissive: def.colors.accent, emissiveIntensity: 0.12, transparent: opts.alpha != null, opacity: opts.alpha ?? 1 });
+    addRim(dark);
     for (const k of ['skin', 'cloth', 'cloth2', 'gold', 'trim', 'pants', 'leather', 'hair', 'steel', 'wood', 'lip', 'pupil']) M[k] = dark;
     M.sclera = M.iris = M.eye;
     if (opts.alpha != null) { M.glow = M.glow.clone(); M.glow.transparent = true; M.glow.opacity = opts.alpha; }
