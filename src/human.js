@@ -92,6 +92,7 @@ const Y = { hips: 0.98, spine: 1.08, chest: 1.25, neck: 1.55, head: 1.62, sh: 1.
 export function buildSkinnedBody(rig, M, b, look) {
   const bones = {}; JOINTS.forEach((n, i) => { bones[n] = i; });
   const plate = look.armor === 'plate';
+  const mus = look.kit === 'warrior' ? 1.7 : 1; // extra muscle definition
 
   // ---------- Torso ----------
   const torsoTable = [
@@ -106,11 +107,11 @@ export function buildSkinnedBody(rig, M, b, look) {
       const ax = Math.abs(x) / b;
       if (z > 0) {
         const f = sm(0.02, 0.09, z);
-        if (!plate) d += 0.026 * gauss(ax - 0.078, y - 1.405, 0.055, 0.04) * f * sm(1.33, 1.37, y + 0.02); // pectorals
+        if (!plate) d += 0.026 * mus * gauss(ax - 0.078, y - 1.405, 0.055, 0.04) * f * sm(1.33, 1.37, y + 0.02); // pectorals
         d -= 0.006 * gauss(ax, y - 1.38, 0.012, 0.08) * f; // sternum line
         // Abdominals: six-pack ridges and the centre groove.
         const absZone = sm(1.04, 1.1, y) * (1 - sm(1.3, 1.34, y)) * f;
-        d += absZone * (0.006 * Math.max(0, Math.cos((y - 1.1) * 52)) * gauss(ax - 0.035, 0, 0.022, 1) - 0.005 * gauss(ax, 0, 0.008, 1));
+        d += absZone * mus * (0.006 * Math.max(0, Math.cos((y - 1.1) * 52)) * gauss(ax - 0.035, 0, 0.022, 1) - 0.005 * gauss(ax, 0, 0.008, 1));
         d += 0.004 * gauss(ax - 0.1, y - 1.02, 0.02, 0.05) * f; // iliac crest / obliques
       } else {
         const f = sm(-0.02, -0.08, z);
@@ -189,7 +190,7 @@ export function buildSkinnedBody(rig, M, b, look) {
   const all = mergeGeometries([skinGeo, clothGeo], true);
   [torso, neck, ...arms, ...shins, ...thighs, skinGeo, clothGeo].forEach((g) => g.dispose());
 
-  const mesh = new THREE.SkinnedMesh(all, [M.skin, M.cloth]);
+  const mesh = new THREE.SkinnedMesh(all, [M.skin, M.pants || M.cloth]);
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   mesh.userData.owned = true; mesh.userData.keep = true;
@@ -464,7 +465,7 @@ export function buildHead(head, M, look, rig) {
     add(head, once('brow', () => {
       const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-0.022, -0.004, -0.006), new THREE.Vector3(0, 0.003, 0), new THREE.Vector3(0.02, 0.0, -0.008)]);
       const g = new THREE.TubeGeometry(curve, 10, 0.0035, 6, false); g.scale(1, 0.8, 0.6); return g;
-    }), M.hair, [bp.x, bp.y, bp.z], [0, sx * 0.15, sx * -0.12], [sx, 1, 1], false);
+    }), M.hair, [bp.x, bp.y, bp.z], [0, sx * 0.15, look.stern ? sx * 0.2 : sx * -0.12], [sx, 1, look.stern ? 1.3 : 1], false);
   }
   lids.position.copy(new THREE.Vector3(0, ec.y, ec.z));
   head.add(lids);
@@ -476,7 +477,7 @@ export function buildHead(head, M, look, rig) {
     const hair = add(head, hairGeo(style === 'mohawk' ? 'mohawk' : 'cap'), M.hair);
     hair.castShadow = true;
   }
-  if (style === 'beard') {
+  if (style === 'beard' || look.beard) {
     add(head, beardGeo(), M.hair);
     const mp = facePoint(0, 0.04, 0.004);
     add(head, once('mustache', () => {

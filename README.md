@@ -30,6 +30,15 @@ sudo apt-get install aapt zipalign apksigner dalvik-exchange openjdk-17-jdk
 
 The first run downloads `android.jar` (API 34), Three.js 0.170.0 and the fonts into `android/build/cache`, then writes `dist/YODDHA.apk`. It creates a signing key at `android/yoddha-release.jks` if none exists. Keep that file (it is git-ignored): Android only installs an update over an existing copy if it is signed with the same key.
 
+## Expo hosting (web)
+
+The site can also be served by EAS Hosting at an `expo.app` address (`expo/`):
+
+- **From GitHub:** add a repository secret `EXPO_TOKEN` (expo.dev → Account settings → Access tokens). Every push to `main` deploys via `.github/workflows/expo-hosting.yml`.
+- **From your computer:** `cd expo && npm install && npx eas login && npm run deploy`. The first run asks to create the project and pick a subdomain.
+
+Wi-Fi battles need the Android app; everything else plays in the browser.
+
 ## Wi-Fi battle (Android)
 
 1. Put both phones on the same Wi-Fi network, or turn on one phone's hotspot and connect the other to it.

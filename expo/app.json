@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "YODDHA – Rise of Legends",
+    "slug": "yoddha",
+    "version": "1.1.0",
+    "orientation": "landscape",
+    "web": { "output": "static", "bundler": "metro" }
+  }
+}
