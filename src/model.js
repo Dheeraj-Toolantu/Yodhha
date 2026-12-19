@@ -87,6 +87,44 @@ function dhotiTexture(cloth, border) {
   g.fillStyle = css(b, 0.55); for (let x = 0; x < s; x += 16) { g.beginPath(); g.moveTo(x, 0.135 * s); g.lineTo(x + 8, 0.16 * s - 1); g.lineTo(x + 16, 0.135 * s); g.lineTo(x + 8, 0.075 * s); g.closePath(); g.fill(); } // woven motif
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.set(3, 1); return t;
 }
+// Woven cloth with zari (gold thread) work: scattered buttis, a broad hem band and optional side borders.
+// Canvas bottom = hem (plane UVs run bottom→top).
+function zariTexture(cloth, border, { sides = true, dark = false } = {}) {
+  const s = 256, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d');
+  const col = new THREE.Color(cloth), b = new THREE.Color(border);
+  const css = (k, m = 1, a = 1) => `rgba(${Math.min(255, k.r * 255 * m) | 0},${Math.min(255, k.g * 255 * m) | 0},${Math.min(255, k.b * 255 * m) | 0},${a})`;
+  g.fillStyle = css(col); g.fillRect(0, 0, s, s);
+  for (let y = 0; y < s; y += 2) { g.fillStyle = `rgba(0,0,0,${0.03 + Math.random() * 0.03})`; g.fillRect(0, y, s, 1); }
+  for (let x = 0; x < s; x += 2) { g.fillStyle = `rgba(255,255,255,${0.015 + Math.random() * 0.02})`; g.fillRect(x, 0, 1, s); }
+  for (let j = 0, y = 14; y < s * 0.78; y += 28, j++) for (let x = (j % 2) * 16 + 8; x < s; x += 32) { // buttis
+    g.fillStyle = css(b, dark ? 0.7 : 1, 0.55); g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 3.5, y); g.lineTo(x, y + 5); g.lineTo(x - 3.5, y); g.closePath(); g.fill();
+    g.beginPath(); g.arc(x, y - 7, 1.3, 0, 7); g.fill();
+  }
+  const band = (y0, y1, m) => { g.fillStyle = css(b, m); g.fillRect(0, y0 * s, s, (y1 - y0) * s); };
+  band(0.84, 0.95, 1); band(0.8, 0.815, 0.9); band(0.97, 0.985, 0.85);
+  g.fillStyle = css(col, 0.55); for (let x = 0; x < s; x += 16) { g.beginPath(); g.moveTo(x, 0.865 * s); g.lineTo(x + 8, 0.93 * s); g.lineTo(x + 16, 0.865 * s); g.closePath(); g.fill(); } // woven chevrons
+  if (sides) for (const x0 of [0.03, 0.92]) { g.fillStyle = css(b, 0.95); g.fillRect(x0 * s, 0, 0.05 * s, s); g.fillStyle = css(col, 0.6); for (let y = 4; y < s; y += 10) g.fillRect(x0 * s + 0.018 * s, y, 0.014 * s, 4); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// Spiral cloth wrapping (forearm and upper-arm bindings).
+function wrapTexture(cloth, line) {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d');
+  const a = new THREE.Color(cloth), l = new THREE.Color(line);
+  g.fillStyle = `rgb(${a.r * 255 | 0},${a.g * 255 | 0},${a.b * 255 | 0})`; g.fillRect(0, 0, s, s);
+  g.strokeStyle = `rgba(${l.r * 255 | 0},${l.g * 255 | 0},${l.b * 255 | 0},.85)`; g.lineWidth = 3;
+  for (let k = -s; k < s * 2; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + s * 0.5, s); g.stroke(); }
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1; for (let k = -s; k < s * 2; k += 16) { g.beginPath(); g.moveTo(k + 3, 0); g.lineTo(k + 3 + s * 0.5, s); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1); return t;
+}
+// Feather: pale vane with a dark rachis and a coloured tip.
+function featherTexture(base, tip) {
+  const s = 64, c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d');
+  const b = new THREE.Color(base), t2 = new THREE.Color(tip);
+  const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, `rgb(${t2.r * 255 | 0},${t2.g * 255 | 0},${t2.b * 255 | 0})`); gr.addColorStop(0.3, `rgb(${b.r * 255 | 0},${b.g * 255 | 0},${b.b * 255 | 0})`); gr.addColorStop(1, `rgb(${b.r * 200 | 0},${b.g * 200 | 0},${b.b * 200 | 0})`);
+  g.fillStyle = gr; g.fillRect(0, 0, s, 128); g.strokeStyle = 'rgba(0,0,0,.18)'; for (let y = 4; y < 128; y += 4) { g.beginPath(); g.moveTo(32, y); g.lineTo(2, y - 8); g.moveTo(32, y); g.lineTo(62, y - 8); g.stroke(); }
+  g.fillStyle = 'rgba(40,30,20,.8)'; g.fillRect(31, 0, 2, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 // Tube whose radius varies along the curve (tapered bow limbs).
 function taperTube(curve, segs, radial, rFn) {
   const frames = curve.computeFrenetFrames(segs, false), pos = [], uv = [], idx = [], P = new THREE.Vector3();
@@ -117,6 +155,12 @@ export function makeMaterials(colors, skin) {
     steel: std({ color: 0xdfe4ec, roughness: 0.14, metalness: 1 }),
     wood: std({ color: 0xa07850, map: woodTexture(), roughness: 0.55 }),
     dhoti: new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: dhotiTexture(c.cloth, c.trim ?? c.metal), roughness: 0.88, sheen: 0.7, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xffffff).lerp(new THREE.Color(c.cloth), 0.4), side: THREE.DoubleSide }),
+    cape: new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: zariTexture(c.cloth, c.trim ?? c.metal, { dark: c.capeDark }), roughness: 0.82, sheen: 0.6, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xffffff).lerp(new THREE.Color(c.cloth), 0.5), side: THREE.DoubleSide }),
+    sash: new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: zariTexture(c.cloth2, c.trim ?? c.metal, { sides: true }), roughness: 0.8, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff).lerp(new THREE.Color(c.cloth2), 0.5), side: THREE.DoubleSide }),
+    wrap: std({ color: 0xffffff, map: wrapTexture(c.cloth2, c.cloth), roughness: 0.9 }),
+    feather: std({ color: 0xffffff, map: featherTexture(c.cloth2, c.accent), roughness: 0.8, side: THREE.DoubleSide, alphaTest: 0.5 }),
+    bead: std({ color: 0x5a2a14, roughness: 0.65 }),
+    pearl: std({ color: 0xf4eee2, roughness: 0.25, metalness: 0.1 }),
     bowGlow: std({ color: c.accent, emissive: c.accent, emissiveIntensity: c.bowGlow ?? 0.35, roughness: 0.4 }),
     string: std({ color: 0xf2ead6, emissive: c.accent, emissiveIntensity: 0.12, roughness: 0.5 }),
     glow: std({ color: c.accent, emissive: c.accent, emissiveIntensity: 2.6, roughness: 0.4 }),
@@ -240,6 +284,87 @@ function buildWeapon(type, M, side) {
   return { group: g, tip, base };
 }
 
+// Signature pieces per warrior, layered over the shared dhoti, armbands and wrist guards.
+function beadsOnRing(parent, n, geoB, mats, c, rx, rz, tilt, every = 6) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, x = Math.cos(a) * rx, z0 = Math.sin(a) * rz;
+    const y = c[1] - z0 * Math.sin(tilt), z = c[2] + z0 * Math.cos(tilt);
+    mesh(parent, geoB, i % every === 0 ? mats[1] : mats[0], [c[0] + x, y, z]).castShadow = false;
+  }
+}
+function sashEnds(hips, M, b, x) { // patka: knotted waist sash with two hanging, zari-bordered ends
+  mesh(hips, geo('patkaKnot', () => new THREE.SphereGeometry(0.03, 10, 8)), M.sash, [x * b, 0.04, 0.155 * b], [0, 0, 0], [1.2, 0.9, 0.7]);
+  for (const [dx, l, r] of [[-0.012, 0.32, 0.12], [0.022, 0.26, -0.1]]) {
+    const g2 = new THREE.PlaneGeometry(0.06, l, 1, 4); g2.translate(0, -l / 2, 0);
+    mesh(hips, g2, M.sash, [x * b + dx, 0.03, 0.162 * b], [-0.08, 0, r]).castShadow = false;
+  }
+}
+function tassets(hips, M, b, mat, n = 4) { // leather war-skirt strips at the hips, studded and gold-tipped
+  for (let i = 0; i < n; i++) {
+    const a = (i < n / 2 ? -1 : 1) * (0.9 + (i % (n / 2)) * 0.5), x = Math.sin(a) * 0.2 * b, z = Math.cos(a) * 0.16 * b;
+    const t = mesh(hips, geo('tasset', () => { const g2 = new THREE.BoxGeometry(0.075, 0.2, 0.012); g2.translate(0, -0.1, 0); return g2; }), mat, [x, 0.03, z], [-0.12, a, 0]);
+    mesh(t, geo('tassetTip', () => new THREE.BoxGeometry(0.08, 0.02, 0.016)), M.trim, [0, -0.2, 0]);
+    for (const y of [-0.05, -0.13]) mesh(t, geo('stud', () => new THREE.SphereGeometry(0.008, 6, 4)), M.trim, [0, y, 0.008]).castShadow = false;
+  }
+}
+function kada(rig, M, b, thick = 0.011) { for (const s of ['L', 'R']) mesh(rig['el' + s], geo('kada' + thick, () => new THREE.TorusGeometry(0.046, thick, 6, 18)), M.gold, [0, -0.258, 0], [Math.PI / 2, 0, 0], [b, b, 1]); }
+function armWraps(rig, M, b) { for (const s of ['L', 'R']) mesh(rig['sh' + s], geo('uWrap', () => new THREE.CylinderGeometry(0.066, 0.06, 0.1, 14, 1, true)), M.wrap, [0, -0.12, 0], [0, 0, 0], [b, 1, b]); }
+function buildOutfit(id, rig, M, b) {
+  const { chest, hips } = rig;
+  if (id === 'vajra') {
+    // Angavastram draped from the left shoulder to the right hip, rudraksha mala, lion buckle, heavy kadas, tassets.
+    mesh(chest, geo('angav', () => { const g2 = new THREE.TorusGeometry(0.215, 0.05, 6, 44); g2.scale(1, 1, 0.3); return g2; }), M.cape, [0, 0.13, 0], [Math.PI / 2, 0.62, 0], [1.08 * b, 0.9 * b, 1]);
+    beadsOnRing(chest, 26, geo('rudra', () => new THREE.SphereGeometry(0.013, 8, 6)), [M.bead, M.gold], [0, 0.31, 0.02], 0.14 * b, 0.235 * b, 0.78, 7);
+    mesh(hips, geo('lionDisc', () => new THREE.CylinderGeometry(0.058, 0.058, 0.016, 24)), M.gold, [0, 0.05, 0.175 * b], [Math.PI / 2, 0, 0]);
+    mesh(hips, geo('lionMane', () => new THREE.TorusGeometry(0.058, 0.012, 6, 16)), M.trim, [0, 0.05, 0.18 * b]);
+    for (const sx of [-1, 1]) mesh(hips, geo('lionEar', () => new THREE.ConeGeometry(0.016, 0.03, 6)), M.gold, [sx * 0.035, 0.1, 0.18 * b], [0, 0, -sx * 0.4]);
+    mesh(hips, geo('lionGem', () => new THREE.OctahedronGeometry(0.016)), M.glow, [0, 0.05, 0.188 * b]).castShadow = false;
+    kada(rig, M, b, 0.016); tassets(hips, M, b, M.leather, 4);
+  } else if (id === 'twinblade') {
+    // Patka sash at the waist, gold kadas, leather scabbards for both talwars.
+    sashEnds(hips, M, b, 0.1); kada(rig, M, b, 0.009);
+    for (const sx of [-1, 1]) {
+      const sc = new THREE.Group(); hips.add(sc); sc.position.set(sx * 0.19 * b, 0.0, -0.07 * b); sc.rotation.set(0.75, 0, sx * 0.16);
+      mesh(sc, geo('scab', () => { const g2 = new THREE.CylinderGeometry(0.022, 0.014, 0.62, 10); g2.translate(0, -0.31, 0); g2.scale(1, 1, 0.55); return g2; }), M.leather);
+      for (const y of [-0.02, -0.3, -0.6]) mesh(sc, geo('scabRing', () => new THREE.TorusGeometry(0.022, 0.005, 5, 14)), M.trim, [0, y, 0], [Math.PI / 2, 0, 0], [1, 0.55, 1]);
+    }
+  } else if (id === 'suryaveer') {
+    // Sun-disc pauldrons, pearl mala, gold-tipped tassets.
+    for (const s of ['L', 'R']) {
+      const sx = s === 'L' ? 1 : -1, d = new THREE.Group(); rig['sh' + s].add(d); d.position.set(sx * 0.105 * b, -0.01, 0); d.rotation.set(0, sx * Math.PI / 2, sx * 0.4);
+      mesh(d, geo('sunDisc', () => new THREE.CylinderGeometry(0.05, 0.05, 0.012, 20)), M.gold, [0, 0, 0], [Math.PI / 2, 0, 0]);
+      mesh(d, geo('sunCore', () => new THREE.CircleGeometry(0.022, 16)), M.glow, [0, 0, 0.008]).castShadow = false;
+      for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; mesh(d, geo('sunRay', () => new THREE.ConeGeometry(0.012, 0.035, 4)), M.trim, [Math.cos(a) * 0.064, Math.sin(a) * 0.064, 0], [0, 0, a - Math.PI / 2]); }
+    }
+    beadsOnRing(chest, 28, geo('pearlB', () => new THREE.SphereGeometry(0.011, 8, 6)), [M.pearl, M.gold], [0, 0.31, 0.02], 0.14 * b, 0.23 * b, 0.78, 7);
+    tassets(hips, M, b, M.leather, 6);
+  } else if (id === 'vayurakshak') {
+    // Fans of feathers on the shoulders, cloth arm bindings, patka sash.
+    for (const s of ['L', 'R']) {
+      const sx = s === 'L' ? 1 : -1;
+      for (let k = 0; k < 5; k++) {
+        const fg = geo('featherG', () => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(0.03, -0.08, 0, -0.2); sh.quadraticCurveTo(-0.03, -0.08, 0, 0); const g2 = new THREE.ShapeGeometry(sh, 6); const uv = g2.attributes.uv, p = g2.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 0.06 + 0.5, 1 + p.getY(i) / 0.2); return g2; });
+        mesh(rig['sh' + s], fg, M.feather, [sx * 0.08 * b, 0.03, -0.03 + k * 0.018], [0.15 - k * 0.12, 0, sx * (0.5 + k * 0.18)]).castShadow = false;
+      }
+    }
+    armWraps(rig, M, b); sashEnds(hips, M, b, -0.1); kada(rig, M, b, 0.008);
+  } else if (id === 'chhayaketu') {
+    // Shadow mantle over the shoulders, arm bindings, a silver chain across the chest, thigh straps with knives.
+    mesh(chest, geo('mantle', () => new THREE.CylinderGeometry(0.13, 0.28, 0.17, 24, 1, true)), M.cape, [0, 0.27, -0.005], [0.08, 0, 0], [b, 1, 0.82 * b]);
+    armWraps(rig, M, b);
+    for (let i = 0; i <= 13; i++) {
+      const t = i / 13, x = THREE.MathUtils.lerp(0.13, -0.15, t) * b, y = THREE.MathUtils.lerp(0.29, -0.02, t), z = (0.152 + Math.sin(t * Math.PI) * 0.025) * b;
+      mesh(chest, geo('link', () => new THREE.TorusGeometry(0.011, 0.0035, 4, 10)), M.steel, [x, y, z], [0, i % 2 ? Math.PI / 2 : 0, 0.83]).castShadow = false;
+    }
+    for (const s of ['L', 'R']) {
+      const sx = s === 'L' ? 1 : -1;
+      mesh(rig['th' + s], geo('thStrap', () => new THREE.TorusGeometry(0.085, 0.01, 6, 18)), M.leather, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]);
+      mesh(rig['th' + s], geo('knife', () => { const g2 = new THREE.CylinderGeometry(0.014, 0.008, 0.18, 8); g2.scale(1, 1, 0.5); return g2; }), M.leather, [sx * 0.085 * b, -0.22, 0], [0, 0, sx * 0.08]);
+      mesh(rig['th' + s], geo('knifeHilt', () => new THREE.CylinderGeometry(0.009, 0.009, 0.06, 6)), M.steel, [sx * 0.085 * b, -0.1, 0]);
+    }
+  }
+}
+
 export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   const M = makeMaterials(def.colors, def.skins[skinIdx] || def.skins[0]);
   if (opts.shadow) {
@@ -294,7 +419,7 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   } else {
     const flapGeo = new THREE.PlaneGeometry(0.16, long ? 0.6 : 0.42, 1, 6);
     flapGeo.translate(0, -(long ? 0.3 : 0.21), 0);
-    flap = mesh(hips, flapGeo, M.cloth2, [0, 0.02, 0.16 * b]);
+    flap = mesh(hips, flapGeo, M.sash, [0, 0.02, 0.16 * b]);
   }
   rig.flap = flap;
 
@@ -417,13 +542,14 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
     mesh(ft, geo('anklet', () => new THREE.TorusGeometry(0.05, 0.008, 6, 14)), M.glow, [0, 0.02, 0], [Math.PI / 2, 0, 0]).castShadow = false;
   };
   leg('L'); leg('R');
+  buildOutfit(def.id, rig, M, b);
 
   // Cape / scarf: animated cloth strip hanging from the shoulders.
   if (look.cape && look.cape !== 'none') {
     const w = look.cape === 'scarf' ? 0.2 : 0.42 * b, h = look.cape === 'scarf' ? 0.8 : 0.95;
     const cg = new THREE.PlaneGeometry(w, h, 4, 12);
     cg.translate(0, -h / 2, 0);
-    const cape = mesh(chest, cg, look.cape === 'scarf' ? M.cloth2 : M.cloth, [look.cape === 'scarf' ? 0.08 : 0, 0.3, -0.158 * b]);
+    const cape = mesh(chest, cg, look.cape === 'scarf' ? M.sash : M.cape, [look.cape === 'scarf' ? 0.08 : 0, 0.3, -0.158 * b]);
     cape.userData.rest = Float32Array.from(cg.attributes.position.array);
     cape.userData.h = h;
     rig.cape = cape;

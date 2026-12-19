@@ -556,5 +556,5 @@ export function animateFace(model, t, ex) {
     b.rotation.z = sx * (e.anger * 0.28 - e.pain * 0.3);
     b.position.y = (b.userData.y0 ??= b.position.y) - e.anger * 0.0035 + e.pain * 0.003;
   }
-  if (rig.jaw) rig.jaw.rotation.x = e.pain * 0.35 + e.anger * 0.12 + Math.max(0, Math.sin(t * 1.7)) * 0.015;
+  if (rig.jaw) rig.jaw.rotation.x = Math.max(e.pain * 0.35 + e.anger * 0.12, (ex?.roar || 0) * 0.5) + Math.max(0, Math.sin(t * 1.7)) * 0.015;
 }
