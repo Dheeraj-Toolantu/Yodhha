@@ -445,7 +445,9 @@ export function buildHead(head, M, look, rig) {
   }
   const ul = facePoint(0, 0.033, 0), ll = facePoint(0, 0.022, 0);
   add(head, lipGeo(1), M.lip, [0, 0.034, ul.z - 0.001]);
-  add(head, lipGeo(0), M.lip, [0, 0.0235, ll.z - 0.002]);
+  // Lower lip on its own pivot so the mouth can open (effort, pain).
+  const jaw = new THREE.Group(); jaw.position.set(0, 0.03, ll.z - 0.012); head.add(jaw); rig.jaw = jaw;
+  add(jaw, lipGeo(0), M.lip, [0, 0.0235 - 0.03, 0.01]);
 
   // Eyes: sclera, iris and pupil, set into the sockets.
   const er = 0.0118;
@@ -462,10 +464,11 @@ export function buildHead(head, M, look, rig) {
     add(head, once('lidLo', () => new THREE.SphereGeometry(er * 1.12, 18, 6, 0, Math.PI * 2, Math.PI - 0.95, 0.95)), M.skin, [ec.x, ec.y, ec.z], [-0.15, 0, 0], [1, 1, 1], false);
     add(lids, once('lidUp', () => new THREE.SphereGeometry(er * 1.14, 18, 8, 0, Math.PI * 2, 0, 1.3)), M.skin, [sx * Math.abs(ec.x), 0, 0], [0, 0, 0], [1, 1, 1], false);
     const bp = facePoint(sx * 0.03, HC.y + 0.026, 0.003);
-    add(head, once('brow', () => {
+    const bg = new THREE.Group(); bg.position.set(bp.x, bp.y, bp.z); head.add(bg); (rig.brows ||= []).push(bg); bg.userData.sx = sx;
+    add(bg, once('brow', () => {
       const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-0.022, -0.004, -0.006), new THREE.Vector3(0, 0.003, 0), new THREE.Vector3(0.02, 0.0, -0.008)]);
       const g = new THREE.TubeGeometry(curve, 10, 0.0035, 6, false); g.scale(1, 0.8, 0.6); return g;
-    }), M.hair, [bp.x, bp.y, bp.z], [0, sx * 0.15, look.stern ? sx * 0.2 : sx * -0.12], [sx, 1, look.stern ? 1.3 : 1], false);
+    }), M.hair, [0, 0, 0], [0, sx * 0.15, look.stern ? sx * 0.2 : sx * -0.12], [sx, 1, look.stern ? 1.3 : 1], false);
   }
   lids.position.copy(new THREE.Vector3(0, ec.y, ec.z));
   head.add(lids);
@@ -536,11 +539,22 @@ export function buildFoot(ft, M, b) {
 }
 
 // Blink and breathing for the face; called from animateCloth.
-export function animateFace(model, t) {
-  const lids = model.rig.lids;
+// Blinking plus simple expressions: `ex.anger` (attacking: brows knit down, eyes narrow,
+// teeth-clenched effort) and `ex.pain` (hit: inner brows lift, eyes squeeze, mouth opens).
+export function animateFace(model, t, ex) {
+  const rig = model.rig, lids = rig.lids;
   if (!lids) return;
-  const seed = model.rig.blinkSeed ||= Math.random() * 10;
+  const e = rig.expr ||= { anger: 0, pain: 0 };
+  const k = 0.25;
+  e.anger += ((ex?.anger || 0) - e.anger) * k; e.pain += ((ex?.pain || 0) - e.pain) * k;
+  const seed = rig.blinkSeed ||= Math.random() * 10;
   const cycle = (t + seed) % 4.2;
   const close = cycle < 0.16 ? Math.sin((cycle / 0.16) * Math.PI) : 0;
-  lids.rotation.x = -0.12 + close * 1.25;
+  lids.rotation.x = -0.12 + Math.max(close * 1.25, e.anger * 0.35 + e.pain * 0.8);
+  if (rig.brows) for (const b of rig.brows) {
+    const sx = b.userData.sx;
+    b.rotation.z = sx * (e.anger * 0.28 - e.pain * 0.3);
+    b.position.y = (b.userData.y0 ??= b.position.y) - e.anger * 0.0035 + e.pain * 0.003;
+  }
+  if (rig.jaw) rig.jaw.rotation.x = e.pain * 0.35 + e.anger * 0.12 + Math.max(0, Math.sin(t * 1.7)) * 0.015;
 }

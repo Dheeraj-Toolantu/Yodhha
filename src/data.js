@@ -27,7 +27,7 @@ export const ROSTER = [
     colors: { skin: 0xb47a52, cloth: 0xf2e6c8, cloth2: 0x8a1f24, metal: 0xd9a63a, accent: 0xff7a1a, hair: 0x120c08 },
     skins: [
       { label: 'Saffron Dawn' },
-      { label: 'Emerald Forest', cloth: 0x264d32, cloth2: 0xd8c690, accent: 0x5dff9a, unlock: 1 },
+      { label: 'Emerald Forest', cloth: 0x1f4a2c, cloth2: 0xd8c690, accent: 0x5dff9a, bowGlow: 3.4, unlock: 1 },
       { label: 'Storm Archer', cloth: 0x1d2742, cloth2: 0xb8c4e0, metal: 0xc8d2e6, accent: 0x67c8ff, unlock: 3 },
     ],
     look: { head: 'mukut', armor: 'straps', cape: 'scarf', skirt: 'long' },

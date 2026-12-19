@@ -57,6 +57,48 @@ function bladeGeo(len, width, curve, wavy = 0) {
   return g;
 }
 
+// Wood grain for bows and shafts (shared).
+let WOOD_TEX = null;
+function woodTexture() {
+  if (WOOD_TEX) return WOOD_TEX;
+  const w = 64, h = 512, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = '#8a5a30'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * w, a = 0.08 + Math.random() * 0.25;
+    g.strokeStyle = Math.random() < 0.5 ? `rgba(60,30,12,${a})` : `rgba(200,150,90,${a * 0.6})`; g.lineWidth = 0.5 + Math.random() * 2;
+    g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= h; y += 16) g.lineTo(x + Math.sin(y * 0.03 + i) * 2.5, y); g.stroke();
+  }
+  for (let i = 0; i < 6; i++) { const y = Math.random() * h; const gr = g.createRadialGradient(w / 2, y, 0, w / 2, y, 14); gr.addColorStop(0, 'rgba(50,24,10,.5)'); gr.addColorStop(1, 'rgba(50,24,10,0)'); g.fillStyle = gr; g.fillRect(0, y - 14, w, 28); }
+  WOOD_TEX = new THREE.CanvasTexture(c); WOOD_TEX.colorSpace = THREE.SRGBColorSpace; WOOD_TEX.wrapS = WOOD_TEX.wrapT = THREE.RepeatWrapping;
+  return WOOD_TEX;
+}
+// Woven dhoti cloth with a zari (gold thread) border near the hem. Lathe UV v runs top (0) to hem (1).
+function dhotiTexture(cloth, border) {
+  const s = 256, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d');
+  const col = new THREE.Color(cloth), b = new THREE.Color(border);
+  const css = (k, m = 1) => `rgb(${Math.min(255, k.r * 255 * m) | 0},${Math.min(255, k.g * 255 * m) | 0},${Math.min(255, k.b * 255 * m) | 0})`;
+  g.fillStyle = css(col); g.fillRect(0, 0, s, s);
+  for (let y = 0; y < s; y += 2) { g.fillStyle = `rgba(0,0,0,${0.025 + Math.random() * 0.03})`; g.fillRect(0, y, s, 1); }
+  for (let x = 0; x < s; x += 2) { g.fillStyle = `rgba(255,255,255,${0.015 + Math.random() * 0.02})`; g.fillRect(x, 0, 1, s); }
+  for (let i = 0; i < 26; i++) { const x = Math.random() * s; g.fillStyle = 'rgba(0,0,0,.05)'; g.fillRect(x, 0, 2 + Math.random() * 5, s * 0.9); } // pleat shading
+  const band = (y0, y1, m) => { g.fillStyle = css(b, m); g.fillRect(0, y0 * s, s, (y1 - y0) * s); };
+  // Zari border at the hem (lathe v runs waist→hem and canvas rows are flipped, so the hem is the canvas top).
+  band(0.05, 0.16, 1.0); band(0.2, 0.22, 0.95); band(0.02, 0.035, 0.9);
+  g.fillStyle = css(b, 0.55); for (let x = 0; x < s; x += 16) { g.beginPath(); g.moveTo(x, 0.135 * s); g.lineTo(x + 8, 0.16 * s - 1); g.lineTo(x + 16, 0.135 * s); g.lineTo(x + 8, 0.075 * s); g.closePath(); g.fill(); } // woven motif
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.set(3, 1); return t;
+}
+// Tube whose radius varies along the curve (tapered bow limbs).
+function taperTube(curve, segs, radial, rFn) {
+  const frames = curve.computeFrenetFrames(segs, false), pos = [], uv = [], idx = [], P = new THREE.Vector3();
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs; curve.getPointAt(t, P); const r = rFn(t), N = frames.normals[i], B = frames.binormals[i];
+    for (let j = 0; j <= radial; j++) { const a = (j / radial) * Math.PI * 2, cx = Math.cos(a) * r, cy = Math.sin(a) * r * 0.75; pos.push(P.x + N.x * cx + B.x * cy, P.y + N.y * cx + B.y * cy, P.z + N.z * cx + B.z * cy); uv.push(j / radial, t * 3); }
+    if (i) for (let j = 0; j < radial; j++) { const a = (i - 1) * (radial + 1) + j, b2 = a + radial + 1; idx.push(a, b2, a + 1, a + 1, b2, b2 + 1); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
 export function makeMaterials(colors, skin) {
   const c = { ...colors, ...(skin || {}) };
   return {
@@ -73,7 +115,10 @@ export function makeMaterials(colors, skin) {
     leather: std({ color: 0x3a2416, roughness: 0.7, metalness: 0.05 }),
     hair: std({ color: c.hair, map: hairTexture(), roughness: 0.55, metalness: 0.05 }),
     steel: std({ color: 0xdfe4ec, roughness: 0.14, metalness: 1 }),
-    wood: std({ color: 0x5a3518, roughness: 0.6 }),
+    wood: std({ color: 0xa07850, map: woodTexture(), roughness: 0.55 }),
+    dhoti: new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: dhotiTexture(c.cloth, c.trim ?? c.metal), roughness: 0.88, sheen: 0.7, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xffffff).lerp(new THREE.Color(c.cloth), 0.4), side: THREE.DoubleSide }),
+    bowGlow: std({ color: c.accent, emissive: c.accent, emissiveIntensity: c.bowGlow ?? 0.35, roughness: 0.4 }),
+    string: std({ color: 0xf2ead6, emissive: c.accent, emissiveIntensity: 0.12, roughness: 0.5 }),
     glow: std({ color: c.accent, emissive: c.accent, emissiveIntensity: 2.6, roughness: 0.4 }),
     eye: std({ color: 0xffffff, emissive: c.accent, emissiveIntensity: 3.5 }),
     accent: c.accent,
@@ -138,17 +183,33 @@ function buildWeapon(type, M, side) {
     tassel.castShadow = false;
     h.add(tip); tip.position.set(0, 1.7, 0); h.add(base); base.position.set(0, 1.1, 0);
   } else if (type === 'bow') {
+    // Recurve composite bow: tapered wood limbs with gold tips, a glowing inlay, a leather
+    // grip with gold bands, and a string that bends back to the nock when drawn.
     const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, -0.72), new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(0, 0, 0.72));
     const pts = curve.getPoints(24);
-    // Recurve tips
-    pts[0].y += 0.06; pts[pts.length - 1].y += 0.06;
+    pts[0].y += 0.07; pts[1].y += 0.02; pts[pts.length - 1].y += 0.07; pts[pts.length - 2].y += 0.02; // recurve tips
     const bowCurve = new THREE.CatmullRomCurve3(pts);
-    mesh(g, geo('bowLimb', () => new THREE.TubeGeometry(bowCurve, 40, 0.018, 6, false)), M.wood, [0, 0.12, 0]);
-    mesh(g, geo('bowInlay', () => new THREE.TubeGeometry(bowCurve, 40, 0.008, 4, false)), M.glow, [0.012, 0.12, 0]).castShadow = false;
-    mesh(g, geo('bowGrip', () => new THREE.CylinderGeometry(0.026, 0.026, 0.14, 8)), M.gold, [0, -0.17, 0], [Math.PI / 2, 0, 0]);
-    const sg = geo('bowString', () => new THREE.CylinderGeometry(0.003, 0.003, 1.42, 4));
-    const str = mesh(g, sg, std({ color: 0xf0e8d0, emissive: 0x403020 }), [0, 0.17, 0], [Math.PI / 2, 0, 0]);
-    str.castShadow = false;
+    const limbR = (t) => 0.009 + 0.014 * Math.pow(Math.sin(Math.PI * t), 0.7);
+    mesh(g, geo('bowLimb2', () => taperTube(bowCurve, 60, 8, limbR)), M.wood, [0, 0.12, 0]);
+    mesh(g, geo('bowInlay2', () => taperTube(bowCurve, 60, 5, (t) => limbR(t) * 0.42)), M.bowGlow, [0.0, 0.12 - 0.012, 0]).castShadow = false;
+    for (const z of [-1, 1]) {
+      mesh(g, geo('bowTip', () => new THREE.ConeGeometry(0.012, 0.07, 8)), M.gold, [0, 0.19, z * 0.73], [z * Math.PI / 2 - z * 0.4, 0, 0]);
+      mesh(g, geo('bowTipRing', () => new THREE.TorusGeometry(0.013, 0.004, 5, 12)), M.gold, [0, 0.17, z * 0.68], [0, 0, 0]);
+    }
+    for (const t of [0.12, 0.3, 0.7, 0.88]) { const p = bowCurve.getPointAt(t), r = limbR(t) + 0.004; mesh(g, geo('bowBand', () => new THREE.TorusGeometry(1, 0.22, 5, 12)), M.gold, [p.x, p.y + 0.12, p.z], [0, 0, 0], [r, r * 0.85, r]); }
+    mesh(g, geo('bowGrip', () => new THREE.CylinderGeometry(0.027, 0.027, 0.15, 10)), M.leather, [0, -0.17, 0], [Math.PI / 2, 0, 0]);
+    for (const z of [-0.08, 0.08]) mesh(g, geo('gripBand', () => new THREE.TorusGeometry(0.028, 0.006, 6, 14)), M.gold, [0, -0.17, z]);
+    mesh(g, geo('gripGem', () => new THREE.OctahedronGeometry(0.014)), M.bowGlow, [0, -0.2, 0]).castShadow = false;
+    // String: two segments from the tips to the nock point (moved when drawing).
+    const sg = geo('bowStr', () => { const c = new THREE.CylinderGeometry(0.0028, 0.0028, 1, 4); c.translate(0, 0.5, 0); return c; });
+    const sA = mesh(g, sg, M.string), sB = mesh(g, sg, M.string); sA.castShadow = sB.castShadow = false; sA.userData.keep = sB.userData.keep = true;
+    // Nocked arrow, visible while drawing.
+    const nock = new THREE.Group(); nock.userData.keep = true; nock.visible = false; g.add(nock);
+    const ash = mesh(nock, geo('nArrow', () => { const c = new THREE.CylinderGeometry(0.006, 0.006, 0.82, 5); c.translate(0, -0.41, 0); return c; }), M.wood); ash.userData.keep = true;
+    const ahd = mesh(nock, geo('nHead', () => new THREE.ConeGeometry(0.016, 0.07, 4)), M.steel, [0, -0.85, 0], [Math.PI, 0, 0]); ahd.userData.keep = true;
+    const aglow = mesh(nock, geo('nGlow', () => new THREE.ConeGeometry(0.011, 0.05, 4)), M.bowGlow, [0, -0.86, 0], [Math.PI, 0, 0]); aglow.userData.keep = true; aglow.castShadow = false;
+    for (let k = 0; k < 3; k++) { const v = mesh(nock, geo('nVane', () => new THREE.PlaneGeometry(0.03, 0.11)), M.cloth2, [Math.cos(k * 2.09) * 0.012, -0.08, Math.sin(k * 2.09) * 0.012], [0, -k * 2.09, 0]); v.userData.keep = true; v.castShadow = false; }
+    g.userData.bow = { sA, sB, nock, top: new THREE.Vector3(0, 0.19, 0.72), bot: new THREE.Vector3(0, 0.19, -0.72), rest: 0.17 };
     g.add(tip); tip.position.set(0, 0.1, 0.72); g.add(base); base.position.set(0, 0.1, -0.72);
   } else if (type === 'shield') {
     const s = new THREE.Group(); g.add(s);
@@ -216,7 +277,9 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   // Skirt (dhoti) and front flap
   const long = look.skirt === 'long';
   const skirtGeo = geo('skirt' + (long ? 'L' : 'S'), () => lathe(long ? [[0.165, 0.04], [0.19, -0.1], [0.25, -0.3], [0.29, -0.5], [0.3, -0.54]] : [[0.165, 0.04], [0.2, -0.1], [0.25, -0.26], [0.27, -0.3]], 26, 9, 0.06));
-  mesh(hips, skirtGeo, M.cloth, [0, 0, 0], [0, 0, 0], [b, 1, 0.82 * b]);
+  const skirt = mesh(hips, skirtGeo.clone(), M.dhoti, [0, 0, 0], [0, 0, 0], [b, 1, 0.82 * b]);
+  skirt.userData.keep = true; skirt.userData.owned = true; skirt.userData.rest = Float32Array.from(skirt.geometry.attributes.position.array);
+  skirt.userData.len = long ? 0.58 : 0.34; rig.skirt = skirt;
   let flap;
   if (kit) {
     // Gold hem on the skirt and a pointed white front panel with a gold border.
@@ -280,6 +343,8 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
   if (!kit) {
     mesh(chest, geo('necklace', () => new THREE.TorusGeometry(0.11, 0.012, 6, 24)), M.gold, [0, 0.3, 0.02], [Math.PI / 2 + 0.5, 0, 0], [b, 0.8, 1]);
     mesh(chest, geo('pendant', () => new THREE.OctahedronGeometry(0.022)), M.glow, [0, 0.235, 0.115 * b]).castShadow = false;
+    mesh(chest, geo('necklace2', () => new THREE.TorusGeometry(0.125, 0.007, 6, 28)), M.gold, [0, 0.27, 0.025], [Math.PI / 2 + 0.62, 0, 0], [b, 0.82, 1]);
+    for (let k = -2; k <= 2; k++) if (k) mesh(chest, geo('neckBead', () => new THREE.SphereGeometry(0.009, 8, 6)), M.gold, [k * 0.035 * b, 0.215 + Math.abs(k) * 0.012, 0.118 * b - Math.abs(k) * 0.008]);
   }
 
   // Armour styles
@@ -312,14 +377,21 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
       mesh(sh, geo('armband', () => new THREE.TorusGeometry(0.06, 0.009, 6, 18)), M.trim, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]);
     } else {
       mesh(sh, geo('pauldron', () => new THREE.SphereGeometry(0.085, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.45)), M.gold, [sx * 0.012, 0.0, 0], [0, 0, sx * -0.35], [b, b, b]);
-      mesh(sh, geo('armlet', () => new THREE.TorusGeometry(0.06, 0.009, 6, 16)), M.glow, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]).castShadow = false;
+      mesh(sh, geo('bajuband', () => new THREE.TorusGeometry(0.06, 0.011, 6, 20)), M.gold, [0, -0.2, 0], [Math.PI / 2, 0, 0], [b, b, 1]);
+      mesh(sh, geo('bajuband2', () => new THREE.TorusGeometry(0.059, 0.006, 6, 20)), M.gold, [0, -0.225, 0], [Math.PI / 2, 0, 0], [b, b, 1]);
+      mesh(sh, geo('bajuGem', () => new THREE.OctahedronGeometry(0.016)), M.glow, [sx * 0.058 * b, -0.21, 0], [0, 0, 0], [0.7, 1.2, 0.7]).castShadow = false;
     }
     const el = joint(sh, 'el' + side, [0, -0.29, 0], rig);
     if (kit) {
       // Navy cloth bracers with gold rims.
       mesh(el, geo('kBracer', () => new THREE.CylinderGeometry(0.053, 0.046, 0.14, 14)), M.cloth, [0, -0.165, 0], [0, 0, 0], [b, 1, b]);
       for (const y of [-0.098, -0.232]) mesh(el, geo('kBracerRim', () => new THREE.TorusGeometry(0.05, 0.007, 6, 18)), M.trim, [0, y, 0], [Math.PI / 2, 0, 0], [b * (y < -0.2 ? 0.94 : 1.05), b * (y < -0.2 ? 0.94 : 1.05), 1]);
-    } else mesh(el, geo('bracer', () => new THREE.CylinderGeometry(0.052, 0.047, 0.13, 12)), M.gold, [0, -0.16, 0], [0, 0, 0], [b, 1, b]);
+    } else {
+      // Leather wrist guard laced with gold rims and a gold boss.
+      mesh(el, geo('lBracer', () => new THREE.CylinderGeometry(0.053, 0.046, 0.15, 14)), M.leather, [0, -0.17, 0], [0, 0, 0], [b, 1, b]);
+      for (const y of [-0.1, -0.24]) mesh(el, geo('lBracerRim', () => new THREE.TorusGeometry(0.05, 0.007, 6, 18)), M.gold, [0, y, 0], [Math.PI / 2, 0, 0], [b * (y < -0.2 ? 0.93 : 1.05), b * (y < -0.2 ? 0.93 : 1.05), 1]);
+      mesh(el, geo('lBracerBoss', () => new THREE.SphereGeometry(0.014, 10, 8)), M.gold, [0, -0.17, 0.052 * b]);
+    }
     const ha = joint(el, 'ha' + side, [0, -0.27, 0], rig);
     buildFist(ha, M, side, b);
   };
@@ -372,6 +444,7 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
       hand.add(w.group);
       trails[side] = { base: w.base, tip: w.tip, weapon: type };
       if (w.group.userData.spinner) (rig.spinners ||= []).push(w.group.userData.spinner);
+      if (w.group.userData.bow) { rig.bow = w.group.userData.bow; setBowDraw(rig.bow, 0); }
     } else {
       const tip = new THREE.Object3D(); tip.position.set(0, -0.06, 0.04); hand.add(tip);
       const base = new THREE.Object3D(); base.position.set(0, 0.12, 0); hand.add(base);
@@ -405,7 +478,38 @@ export function buildFighterModel(def, skinIdx = 0, opts = {}) {
 }
 
 // Per-frame cloth and accessory animation.
-export function animateCloth(model, t, speed, lean) {
+// Bow string: two segments from the limb tips to the nock point, pulled back by `draw` (0..1).
+const _v = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function placeSeg(m, a, b) { _v.subVectors(b, a); const l = _v.length(); m.position.copy(a); m.scale.set(1, l, 1); m.quaternion.setFromUnitVectors(_up, _v.normalize()); }
+export function setBowDraw(bow, draw) {
+  const nockP = new THREE.Vector3(0, bow.rest + draw * 0.32, 0);
+  placeSeg(bow.sA, bow.top, nockP); placeSeg(bow.sB, bow.bot, nockP);
+  bow.nock.visible = draw > 0.05; bow.nock.position.copy(nockP);
+}
+export function animateCloth(model, t, speed, lean, ex) {
+  // Dhoti: the hem follows each thigh, sways with movement and flutters in the wind.
+  const sk = model.rig.skirt;
+  if (sk) {
+    const pos = sk.geometry.attributes.position, rest = sk.userData.rest, len = sk.userData.len;
+    const tl = model.rig.thL.rotation.x, tr = model.rig.thR.rotation.x;
+    for (let i = 0; i < pos.count; i++) {
+      const x = rest[i * 3], y = rest[i * 3 + 1], z = rest[i * 3 + 2];
+      const v = Math.min(1, Math.max(0, -y / len)), v2 = v * v;
+      const sideL = THREE.MathUtils.smoothstep(x, -0.12, 0.12);
+      const legA = tl * sideL + tr * (1 - sideL);
+      const front = z > 0 ? 1 : 0.55;
+      const dz = Math.sin(legA) * (-y) * 0.85 * front * v + Math.sin(t * 4.1 + x * 9 + v * 3) * 0.012 * v2 * (1 + speed) - speed * 0.03 * v2 - lean * 0.05 * v2;
+      const dy = (1 - Math.cos(legA)) * (-y) * 0.45 * v;
+      pos.setXYZ(i, x + Math.sin(t * 3.3 + z * 12) * 0.006 * v2, y + dy, z + dz);
+    }
+    pos.needsUpdate = true; sk.geometry.computeVertexNormals();
+  }
+  if (model.rig.bow && ex) setBowDraw(model.rig.bow, ex.draw || 0);
+  if (ex && model.M.bowGlow) {
+    const base = model.M.bowGlow.userData.base ??= model.M.bowGlow.emissiveIntensity;
+    model.M.bowGlow.emissiveIntensity = base * (1 + (ex.draw || 0) * 0.8) + (ex.draw || 0) * 2.2 + (ex.power || 0) * (1.4 + 0.6 * Math.sin(t * 9)); // inlay lights up while drawing
+    model.M.string.emissiveIntensity = 0.12 + (ex.draw || 0) * 3.5 + (ex.power || 0) * 0.8;
+  }
   const cape = model.rig.cape;
   if (cape) {
     const pos = cape.geometry.attributes.position; const rest = cape.userData.rest; const h = cape.userData.h;
@@ -419,7 +523,7 @@ export function animateCloth(model, t, speed, lean) {
     pos.needsUpdate = true;
     cape.geometry.computeVertexNormals();
   }
-  animateFace(model, t);
+  animateFace(model, t, ex);
   if (model.rig.flap) model.rig.flap.rotation.x = -0.08 - Math.min(0.9, speed * 0.25) + Math.sin(t * 4) * 0.05;
   if (model.rig.plume) model.rig.plume.rotation.x = -2.2 + Math.sin(t * 3) * 0.1 - speed * 0.1;
   if (model.rig.spinners) for (const s of model.rig.spinners) s.rotation.z += 0.05 + speed * 0.05;

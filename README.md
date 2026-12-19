@@ -70,14 +70,15 @@ How it works: both phones run the same fixed-step simulation in lockstep. Each p
 | --- | --- |
 | Fighters | 6 original warriors (BRD §8.1): Dhanurdhar (ranged), Vajra (heavy), Twinblade (speed), Suryaveer (balanced), Vayurakshak (aerial), Chhayaketu (trickster). Each has its own stats, stance, weapons, combos, special and cinematic ultimate (Astra), plus 3 colour schemes. |
 | Combat | 3D movement with sidesteps, light/heavy combo chains, launchers and juggles, air attacks, block, parry (also reflects projectiles), dodge with invulnerability, guard break, armour, counter hits, special and Astra cancels, combo damage scaling, hitstop, camera shake and slow motion. |
-| Arenas | Agni Rann (battlefield at dusk), Chandrashila (moonlit temple), Varsha Ghats (river steps in monsoon rain, with lightning). |
+| Arenas | Agni Rann (Kurukshetra-style battlefield at sunset: cracked earth with normal maps, footprints and scorch marks, stones, broken swords, spears, shields and arrows, chariots, banners, carved pillars and ruins, a fort with chhatris, a temple shikhara, burning war camps with smoke and embers, torches, drifting dust banks and sun shafts), Chandrashila (moonlit temple), Varsha Ghats (river steps in monsoon rain, with lightning). |
+| Graphics | Physically based materials, soft shadows, sunset sky reflections on gold and bronze, bloom, per-arena colour grading (contrast, split toning, vignette, film grain) and contact shadows. Dhanurdhar wears a dhoti with a woven gold zari border that sways with his legs, gold bajubands, leather wrist guards and a carved bow with gold fittings; the string and inlay light up as he draws, and the arrow leaves with a burst of sparks and a glowing trail. Faces frown when attacking and wince when hit. The Emerald Forest skin has a magic bow with green energy. |
 | Modes | Story (Chapter I, 5 stages with a boss), Quick fight vs CPU (4 difficulties), Versus (2 players on one device), Training (10-step interactive tutorial), Practice (dummy settings, infinite meters, move list). |
 | Progression | Warrior level, per-fighter mastery that unlocks colours (nothing for sale), 8 achievements, match stats. Saved in the browser's local storage. |
 | Characters | Anatomical human bodies: one smooth skinned mesh per fighter (chest, abs, shoulders, biceps, calves) that bends at the joints, sculpted heads with jaw, cheekbones, nose, lips and ears, real eyes that blink, eyebrows, tapered hairlines and beards, closed fists with fingers, bare feet in sandals. |
 | Sound | Synthesised music with its own theme for each arena (war drums and shehnai, tabla and bansuri, pakhawaj and santoor), arena ambience (wind and fire, crickets and temple bells, rain and thunder) and footsteps on each surface. |
 | Multiplayer | Internet battles with room codes and emoji chat (WebRTC, browser or app) and Wi-Fi battles between two Android phones, both with lockstep netcode and desync repair; plus Versus on one device. |
 | Controls | Touch (floating stick + buttons, adjustable size and opacity), keyboard for two players, gamepads. |
-| Settings | Music/effects volume, graphics quality (low/medium/high), camera shake and flashes, touch layout, round time, rounds to win. |
+| Settings | Music/effects volume, graphics quality (low: no shadows or post effects; medium: phones; high: sharper shadows, more battlefield detail), camera shake and flashes, touch layout, round time, rounds to win. |
 
 ### Keyboard
 

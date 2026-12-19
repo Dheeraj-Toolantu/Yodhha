@@ -43,7 +43,21 @@ export class Fighter {
         this.clones.push(c);
       }
     }
+    this.addBlob();
     this.reset(0);
+  }
+  // Soft contact shadow (baked ambient occlusion) that grounds the feet; fades when airborne.
+  addBlob() {
+    if (!Fighter.blobTex) {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+      const gr = x.createRadialGradient(64, 64, 4, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(0,0,0,0.75)'); gr.addColorStop(0.45, 'rgba(0,0,0,0.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+      Fighter.blobTex = new THREE.CanvasTexture(c);
+    }
+    const r = this.radius * 2.1, geo = new THREE.PlaneGeometry(r * 2, r * 2); geo.rotateX(-Math.PI / 2);
+    this.blob = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: Fighter.blobTex, transparent: true, depthWrite: false, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -3 }));
+    this.blob.renderOrder = 1; this.g.scene.add(this.blob);
   }
   // Glowing ring on the floor, so players can tell two copies of the same warrior apart.
   addMarker(color) {
@@ -61,6 +75,7 @@ export class Fighter {
     };
     free(this.model); this.trail.dispose(this.g.scene);
     if (this.marker) { this.g.scene.remove(this.marker); this.marker.geometry.dispose(); this.marker.material.dispose(); }
+    if (this.blob) { this.g.scene.remove(this.blob); this.blob.geometry.dispose(); this.blob.material.dispose(); }
     if (this.clones) this.clones.forEach(free);
   }
   reset(x) {
@@ -309,6 +324,13 @@ export class Fighter {
     return V.lerp(V2, 0.55).clone();
   }
 
+  // Visual burst when an arrow leaves the string: sparks, a flash of light and a shock ring.
+  releaseFx() {
+    const fx = this.g.fx; this.model.rig.bow.nock.getWorldPosition(V);
+    fx.sparks(V, this.accent, 14, 4, 0.07); fx.burst(V, this.accent, 0.7, 0.12);
+    fx.flash(V, this.accent, 14, 0.12);
+    fx.ring(V2.copy(V), this.accent, 0.8, 0.22, false);
+  }
   shoot(sp, opp, match) {
     const f = this.fwd.clone(); const sc = this.def.scale || 1;
     const start = this.pos.clone().addScaledVector(f, 0.7);
@@ -435,6 +457,10 @@ export class Fighter {
     const root = this.model.root;
     root.position.copy(this.pos); root.rotation.y = this.yaw;
     root.visible = !this.hidden;
+    if (this.blob) {
+      const h = Math.max(0, this.pos.y); this.blob.position.set(this.pos.x, 0.02, this.pos.z);
+      this.blob.visible = !this.hidden; this.blob.material.opacity = 0.8 / (1 + h * 1.6); this.blob.scale.setScalar(1 + h * 0.35);
+    }
     if (this.marker) {
       this.marker.position.set(this.pos.x, 0.035, this.pos.z); this.marker.visible = !this.hidden;
       this.marker.material.opacity = 0.55 + 0.25 * Math.sin(this.time * 4);
@@ -449,7 +475,22 @@ export class Fighter {
       mt.emissiveIntensity = mt.userData.baseEI + fl * 0.3 + armorK;
     }
     this.flash -= dt * 9;
-    animateCloth(this.model, this.time, speed + Math.abs(this.vel.y) * 0.3, st === 'attack' ? 0.3 : 0);
+    // Expression + bow draw for the cloth/face/bow animation.
+    const ex = this.ex ||= {};
+    ex.anger = st === 'attack' || st === 'block' ? 1 : 0;
+    ex.pain = st === 'hitstun' || st === 'stagger' || st === 'held' || st === 'juggle' || st === 'down' || st === 'ko' ? 1 : 0;
+    ex.draw = 0;
+    if (st === 'attack' && m) {
+      const sf = m.shoot ? m.shoot.frame : m.ult === 'arrowRain' ? 12 : 0;
+      if (sf) ex.draw = this.mf <= sf ? THREE.MathUtils.smoothstep(this.mf, 1, sf) : Math.max(0, 1 - (this.mf - sf) / 3);
+      if (sf && this.mf === sf && this.model.rig.bow && !this.relFx) { this.relFx = true; this.releaseFx(); }
+      if (this.mf < sf) this.relFx = false;
+    }
+    ex.power = (this.ult >= 100 ? 0.7 : 0) + (st === 'attack' && m?.special ? 0.8 : 0);
+    if (this.model.rig.bow && ex.draw > 0.3 && Math.random() < ex.draw * 0.6) { // energy gathering on the string
+      this.model.rig.bow.nock.getWorldPosition(V); this.g.fx.trailPuff(V, this.accent, 0.06 + ex.power * 0.05, 0.25, 0.12);
+    }
+    animateCloth(this.model, this.time, speed + Math.abs(this.vel.y) * 0.3, st === 'attack' ? 0.3 : 0, ex);
     // Trail during active frames
     const trailOn = st === 'attack' && m && this.mf >= m.startup - 1 && this.mf < m.startup + (m.ult ? 14 : m.active + 3) && !m.shoot && (!m.ult || m.ult === 'thousandCuts');
     const tr = m ? (this.model.trails[m.limb] || this.model.trails.R) : this.model.trails.R;
@@ -491,6 +532,10 @@ class Projectile {
       if (this.age % 2 === 0) fx.dust(this.pos, 1, 0xd8f0f0, 1.6);
     } else {
       fx.trailPuff(this.pos, this.owner.accent, this.type === 'arrow' ? 0.12 : 0.3, this.type === 'arrow' ? 0.15 : 0.3);
+      if (this.type.includes('rrow')) { // energy trail: a second, finer streak and stray motes
+        V.copy(this.pos).addScaledVector(this.vel, -0.008); fx.trailPuff(V, this.owner.accent, 0.08, 0.22, 0.02);
+        if (this.type !== 'arrow' && this.age % 2 === 0) fx.sparks(this.pos, this.owner.accent, 2, 1.5, 0.05);
+      }
       if (this.type === 'sunDisc') this.mesh.userData.spin.rotation.z += 0.4;
     }
     if (this.type === 'rainArrow' && this.pos.y <= 0.05) {
@@ -526,6 +571,7 @@ class Projectile {
     if (this.dead) return; this.dead = true;
     if (impact && this.type === 'tornado') this.m.g.fx.dust(this.pos, 30, 0xd8f0f0, 3);
     this.m.g.scene.remove(this.mesh);
+    this.mesh.traverse((o) => { if (o.material && !o.material.userData.shared) o.material.dispose(); });
   }
 }
 
@@ -912,7 +958,12 @@ export class Match {
     fx.sparks(point, 0xffffff, 6 + power * 2, 4, 0.07);
     fx.burst(point, att.accent, 0.7 + power * 0.3, 0.1 + power * 0.025);
     fx.flash(point, att.accent, 14 + power * 10, 0.12);
-    if (power >= 2) fx.ring(point, att.accent, 0.35 + power * 0.25, 0.22, false);
+    if (power >= 2) {
+      fx.ring(point, att.accent, 0.35 + power * 0.25, 0.22, false);
+      // Heavy hits kick up the ground under the defender.
+      fx.dust(def.pos, 6 + power * 4, this.g.arena?.dustColor, 1 + power * 0.4);
+      fx.sparks(V.copy(def.pos).setY(0.1), 0xffc070, 4 + power * 2, 3, 0.06);
+    }
     this.g.cam.shake(0.03 + power * 0.05 + (counter ? 0.08 : 0));
     this.g.audio.play('hit', power + (counter ? 1 : 0));
   }
