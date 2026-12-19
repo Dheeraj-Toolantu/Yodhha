@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ROSTER, byId, ARENAS, DIFFICULTY, STORY, ACHIEVEMENTS } from './data.js';
 import { Arena } from './arena.js';
@@ -17,6 +18,33 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+// Final colour grade in display space: filmic S-curve, saturation, teal shadows / warm
+// highlights, soft vignette and fine film grain.
+const GRADE = {
+  uniforms: {
+    tDiffuse: { value: null }, uT: { value: 0 }, contrast: { value: 1.1 }, sat: { value: 1.06 },
+    shadowTint: { value: new THREE.Color(0x1c2a3a) }, highTint: { value: new THREE.Color(0xffe2b8) }, tintAmt: { value: 0.12 }, vignette: { value: 0.32 },
+  },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uT, contrast, sat, tintAmt, vignette; uniform vec3 shadowTint, highTint; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126,0.7152,0.0722));
+      c = mix(vec3(l), c, sat);
+      c = clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);
+      float lum = dot(c, vec3(0.2126,0.7152,0.0722));
+      c += (shadowTint - 0.5*lum) * tintAmt * (1.0 - smoothstep(0.0, 0.5, lum)) * 0.6;
+      c = mix(c, c * highTint * 1.08, tintAmt * smoothstep(0.45, 1.0, lum));
+      vec2 d = vUv - 0.5; d.x *= 1.25;
+      c *= 1.0 - vignette * smoothstep(0.25, 0.85, length(d));
+      c += (h(vUv * 917.0 + fract(uT) * 31.0) - 0.5) * 0.018;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
 // ---- full screen (mobile browsers)
@@ -132,7 +160,11 @@ class Game {
   quality() {
     let q = this.save.settings.quality;
     if (q === 'auto') q = isTouch || Math.min(screen.width, screen.height) < 700 ? 'medium' : 'high';
-    return { low: { pr: 1, shadows: 0, bloom: false }, medium: { pr: Math.min(devicePixelRatio, 1.5), shadows: 1024, bloom: true }, high: { pr: Math.min(devicePixelRatio, 2), shadows: 2048, bloom: true } }[q];
+    return {
+      low: { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 },
+      medium: { pr: Math.min(devicePixelRatio, 1.5), shadows: 1024, bloom: true, grade: true, detail: 1 },
+      high: { pr: Math.min(devicePixelRatio, 2), shadows: 2048, bloom: true, grade: true, detail: 2 },
+    }[q];
   }
   initRenderer() {
     const canvas = $('#gl');
@@ -141,9 +173,9 @@ class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 700);
+    this.camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.3, 420);
     const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.roomEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environment = this.roomEnv;
     this.scene.environmentIntensity = 0.35;
     this.setupComposer();
     addEventListener('resize', () => this.resize());
@@ -160,6 +192,16 @@ class Game {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     if (q.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.6, 0.5, 0.85); this.composer.addPass(this.bloom); } else this.bloom = null;
     this.composer.addPass(new OutputPass());
+    if (q.grade) { this.grade = new ShaderPass(GRADE); this.composer.addPass(this.grade); this.applyGrade(); } else this.grade = null;
+  }
+  // Per-arena colour grade (see GRADE): contrast curve, split toning, vignette, grain.
+  applyGrade() {
+    if (!this.grade) return;
+    const g = this.arena?.grade || {};
+    const u = this.grade.uniforms;
+    u.contrast.value = g.contrast ?? 1.1; u.sat.value = g.sat ?? 1.06;
+    u.shadowTint.value.set(g.shadow ?? 0x1c2a3a); u.highTint.value.set(g.high ?? 0xffe2b8);
+    u.tintAmt.value = g.tint ?? 0.12; u.vignette.value = g.vignette ?? 0.32;
   }
   resize() {
     const k = innerWidth + 'x' + innerHeight;
@@ -296,7 +338,18 @@ class Game {
     if (this.arena) this.arena.dispose();
     this.arena = new Arena(this.scene, id, this.q, this.audio);
     this.audio.setAmbience(id);
-    this.scene.environmentIntensity = { rann: 0.3, temple: 0.22, ghats: 0.16 }[id] ?? 0.3;
+    this.applyGrade();
+    // Image-based lighting from the sunset sky in the Rann, so gold and bronze reflect it; the night arenas
+    // keep the neutral studio environment (a moonlit sky is too dark to light the fighters).
+    this.scene.environment = this.roomEnv;
+    if (this.arena.sky && id === 'rann') {
+      const es = new THREE.Scene(); const sky = this.arena.sky.clone(); sky.material = this.arena.sky.material; sky.position.set(0, 0, 0); es.add(sky);
+      es.add(new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: this.arena.groundTint ?? 0x3a2418 })));
+      this.pmrem ||= new THREE.PMREMGenerator(this.renderer);
+      const rt = this.pmrem.fromScene(es, 0.02);
+      this.envRT?.dispose(); this.envRT = rt; this.scene.environment = rt.texture;
+    }
+    this.scene.environmentIntensity = { rann: 0.5, temple: 0.22, ghats: 0.16 }[id] ?? 0.3;
     this.fx.dustAlpha = id === 'ghats' ? 0.14 : id === 'temple' ? 0.22 : 0.34;
   }
 
@@ -852,6 +905,7 @@ class Game {
     this.fx.update(sdt, this.camera);
     this.cam.update(this.paused ? 0 : dt);
     this.updateHUD();
+    if (this.grade) this.grade.uniforms.uT.value = t / 1000;
     this.composer.render();
     this.updateEmojis(dt);
   }

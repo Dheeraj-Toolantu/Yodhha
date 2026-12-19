@@ -142,7 +142,7 @@ export class FX {
       const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
       m.visible = false; m.renderOrder = 6; scene.add(m); this.rings.push({ m, life: 0, ml: 1, size: 1 });
     }
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 4; i++) {
       const l = new THREE.PointLight(0xffffff, 0, 8, 2); scene.add(l); this.lights.push({ l, life: 0, ml: 1, power: 1 });
     }
     this.tmp = new THREE.Color();
@@ -235,10 +235,24 @@ export class FX {
       sp.scale.setScalar(s); g.add(sp); return sp;
     };
     if (type === 'arrow' || type === 'fireArrow') {
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.8, 5), new THREE.MeshStandardMaterial({ color: 0x6a4020, roughness: 0.6 }));
-      shaft.rotation.x = Math.PI / 2; g.add(shaft);
-      const head = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: color, emissiveIntensity: 3 }));
-      head.rotation.x = Math.PI / 2; head.position.z = 0.44; g.add(head);
+      // Wooden shaft, steel broadhead with a glowing edge, three feather vanes, energy streak.
+      const A = this.arrowParts ||= {
+        shaft: new THREE.CylinderGeometry(0.011, 0.011, 0.8, 6).rotateX(Math.PI / 2),
+        head: new THREE.ConeGeometry(0.034, 0.13, 4).rotateX(Math.PI / 2).scale(1, 0.35, 1),
+        vane: (() => { const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.035, 0.03); s.lineTo(0.035, 0.16); s.lineTo(0, 0.13); s.closePath(); return new THREE.ShapeGeometry(s).rotateX(Math.PI / 2); })(),
+        streak: new THREE.ConeGeometry(0.03, 1.2, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.75),
+        wood: new THREE.MeshStandardMaterial({ color: 0x7a5030, roughness: 0.55 }),
+        steel: new THREE.MeshStandardMaterial({ color: 0xd8dde4, metalness: 1, roughness: 0.2 }),
+        feather: new THREE.MeshStandardMaterial({ color: 0xf0e8dc, roughness: 0.9, side: THREE.DoubleSide }),
+      };
+      for (const k of ['wood', 'steel', 'feather']) A[k].userData.shared = true;
+      g.add(new THREE.Mesh(A.shaft, A.wood));
+      const head = new THREE.Mesh(A.head, A.steel); head.position.z = 0.46; g.add(head);
+      const edge = new THREE.Mesh(A.head, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.2), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+      edge.position.z = 0.462; edge.scale.setScalar(1.12); g.add(edge);
+      for (let k = 0; k < 3; k++) { const v = new THREE.Mesh(A.vane, A.feather); v.rotation.z = k * 2.094; v.position.z = -0.4; g.add(v); }
+      const streak = new THREE.Mesh(A.streak, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6), transparent: true, opacity: type === 'fireArrow' ? 0.55 : 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      streak.scale.set(type === 'fireArrow' ? 2.2 : 1, type === 'fireArrow' ? 2.2 : 1, 1); g.add(streak);
       glow(color, type === 'fireArrow' ? 1.3 : 0.5).position.z = 0.4;
     } else if (type === 'sunDisc') {
       const disc = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.06, 8, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6) }));
