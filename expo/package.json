@@ -1,0 +1,13 @@
+{
+  "name": "yoddha-expo-hosting",
+  "private": true,
+  "description": "Deploys the YODDHA web build (dist/web) to EAS Hosting at *.expo.app",
+  "scripts": {
+    "build": "bash ../android/build.sh --web",
+    "deploy": "npm run build && eas deploy --export-dir ../dist/web --prod",
+    "deploy:preview": "npm run build && eas deploy --export-dir ../dist/web"
+  },
+  "devDependencies": {
+    "eas-cli": "^28.5.0"
+  }
+}

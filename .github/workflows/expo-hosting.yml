@@ -1,0 +1,33 @@
+# Deploys the game to EAS Hosting (https://<name>.expo.app) on every push to main.
+# Needs one repository secret: EXPO_TOKEN (expo.dev → Account settings → Access tokens).
+name: Expo Hosting
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for EXPO_TOKEN
+        id: tok
+        run: echo "ok=${{ env.EXPO_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.tok.outputs.ok == 'true'
+        with: { node-version: 22 }
+      - name: Build website
+        if: steps.tok.outputs.ok == 'true'
+        run: bash android/build.sh --web
+      - name: Deploy to EAS Hosting
+        if: steps.tok.outputs.ok == 'true'
+        working-directory: expo
+        run: |
+          npm install --no-audit --no-fund
+          # Links (or creates) the "yoddha" project on the token's Expo account.
+          npx eas init --non-interactive --force
+          npx eas deploy --export-dir ../dist/web --prod --non-interactive --dev-domain yoddha

@@ -6,3 +6,5 @@ android/*.jks
 dist/*.idsig
 dist/web/
 .firebase/
+expo/node_modules/
+expo/.eas/
