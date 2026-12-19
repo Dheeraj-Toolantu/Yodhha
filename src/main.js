@@ -19,6 +19,23 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
+// ---- full screen (mobile browsers)
+const docEl = document.documentElement;
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+const fsApi = docEl.requestFullscreen || docEl.webkitRequestFullscreen || null;
+// Installed web app or the Android app: already full screen. (Browser full screen also reports display-mode: fullscreen.)
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (matchMedia('(display-mode: fullscreen)').matches && !fsElement()) || navigator.standalone === true || !!window.YoddhaNet;
+const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function enterFullscreen() {
+  if (!fsApi || fsElement() || isStandalone()) return;
+  try {
+    const r = fsApi.call(docEl, { navigationUI: 'hide' });
+    const lock = () => screen.orientation?.lock?.('landscape').catch(() => {});
+    if (r && r.then) r.then(lock, () => {}); else setTimeout(lock, 300);
+  } catch (e) {}
+}
+function exitFullscreen() { try { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); } catch (e) {} }
+
 // ------------------------------------------------------------------ save data
 const SAVE_KEY = 'yoddha.save.v1';
 const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2 } });
@@ -145,6 +162,9 @@ class Game {
     this.composer.addPass(new OutputPass());
   }
   resize() {
+    const k = innerWidth + 'x' + innerHeight;
+    if (k === this.lastSize) return this.checkRotate();
+    this.lastSize = k;
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight, false); this.composer.setSize(innerWidth, innerHeight);
     this.checkRotate();
@@ -187,9 +207,9 @@ class Game {
   overlay(id, on = true) { $('#' + id).classList.toggle('show', on); }
 
   bindUI() {
-    $('#tapStart').onclick = () => { this.audio.init(); this.audio.setVolumes(this.save.settings.music, this.save.settings.sfx); this.audio.play('uiBig'); this.toMenu(); };
+    $('#tapStart').onclick = () => { if (isTouch) { this.wantFs = true; enterFullscreen(); } this.audio.init(); this.audio.setVolumes(this.save.settings.music, this.save.settings.sfx); this.audio.play('uiBig'); this.toMenu(); };
     $$('#menuNav .mbtn').forEach((b) => (b.onclick = () => { this.audio.play('ui'); this.menuGo(b.dataset.go); }));
-    $('#fsBtn').onclick = () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen?.())?.catch?.(() => {}); };
+    this.bindFullscreen();
     $$('[data-back]').forEach((b) => (b.onclick = () => { this.audio.play('ui'); this.toMenu(); }));
     $$('[data-close]').forEach((b) => (b.onclick = () => { this.audio.play('ui'); b.closest('.screen').classList.remove('show'); if (b.closest('#settings')) this.applySettings(true); }));
     $('#pausebtn').onclick = () => this.togglePause(true);
@@ -481,6 +501,27 @@ class Game {
   masteryOf(id) { return masteryLevel(this.save.mastery[id]); }
   get localIdx() { return this.match?.cfg.online ? this.net.localIdx : 0; }
 
+  bindFullscreen() {
+    const btns = document.querySelectorAll('.fsToggle');
+    const iosHint = isIOS && !fsApi && !isStandalone();
+    const update = () => {
+      const on = !!fsElement();
+      btns.forEach((b) => { b.hidden = isStandalone() || (!fsApi && !iosHint); b.textContent = on ? 'Exit full screen' : 'Full screen'; });
+      setTimeout(() => this.resize(), 120);
+    };
+    btns.forEach((b) => (b.onclick = (e) => {
+      e.stopPropagation(); this.audio.play('ui');
+      if (iosHint) { this.toast('iPhone: tap Share → Add to Home Screen, then open YODDHA from your home screen for full screen.'); return; }
+      if (fsElement()) { this.wantFs = false; exitFullscreen(); } else { this.wantFs = true; enterFullscreen(); }
+    }));
+    $('#iosFsHint').hidden = !iosHint;
+    document.addEventListener('fullscreenchange', update); document.addEventListener('webkitfullscreenchange', update);
+    // Phones drop out of full screen with a swipe or the back gesture: the next tap brings it back.
+    if (isTouch) addEventListener('pointerup', () => { if (this.wantFs && !fsElement()) enterFullscreen(); }, true);
+    addEventListener('orientationchange', () => setTimeout(() => this.resize(), 300));
+    visualViewport?.addEventListener('resize', () => this.resize());
+    update();
+  }
   bindOnline() {
     const n = this.net;
     $('#olHost').onclick = () => { this.audio.play('ui'); n.hostGame(); };

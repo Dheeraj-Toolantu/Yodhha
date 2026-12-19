@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d0812">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="YODDHA">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
 <title>YODDHA – Rise of Legends</title>
 <meta name="claude:search" content="YODDHA – Rise of Legends is a playable 3D fighting game with six original Indian-inspired warriors: an archer, a mace-wielder, a twin-blade duelist, a solar spear guardian, a wind warrior and a shadow trickster. Players fight the computer or a friend in three atmospheric arenas using light and heavy combos, blocks, parries, dodges, special moves and cinematic ultimates. It includes a story chapter, a guided tutorial and a practice mode, and works with touch, keyboard or gamepad. It resembles arcade 3D brawlers in the Tekken or Mortal Kombat style.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,7 +22,7 @@
   color-scheme:dark;
 }
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--night);color:var(--ink);font:600 16px/1.4 Rajdhani,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+html,body{margin:0;height:100%;height:100dvh;background:var(--night);color:var(--ink);font:600 16px/1.4 Rajdhani,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
 canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
@@ -269,7 +276,7 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
     <button class="mbtn" data-go="online">Online battle <small>Fight a friend over the internet or Wi-Fi</small></button>
   </nav>
   <div class="profile"><div class="lvl" id="pLvl">1</div><div><div style="font-size:13px">Warrior level</div><div class="xpbar"><i id="pXp" style="width:0"></i></div></div></div>
-  <button class="iconbtn" id="fsBtn">Full screen</button>
+  <button class="iconbtn fsToggle" id="fsBtn">Full screen</button>
 </section>
 
 <section id="select" class="screen">
@@ -361,6 +368,7 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
     <button class="btn main" id="resume">Resume</button>
     <button class="btn" id="pMoves">Move list</button>
     <button class="btn" id="pSettings">Settings</button>
+    <button class="btn fsToggle" id="pFs">Full screen</button>
     <button class="btn" id="pRestart">Restart match</button>
     <button class="btn" id="pQuit">Quit to menu</button>
   </div>
@@ -386,7 +394,7 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
 <section id="results" class="screen overlay"><div class="panel" id="resPanel"></div></section>
 <section id="legends" class="screen overlay"><div class="panel" id="legPanel" style="width:min(760px,96vw)"></div></section>
 <section id="confirm" class="screen overlay"><div class="panel"><h2 id="cfTitle">Are you sure?</h2><p id="cfText"></p><div class="row"><button class="btn" id="cfNo">Cancel</button><button class="btn main" id="cfYes">Yes</button></div></div></section>
-<section id="rotate" class="screen"><div class="phone"></div><h2 style="color:var(--gold)">Turn your phone sideways</h2><p class="note">YODDHA plays best in landscape.</p><button class="btn" id="rotOk">Play anyway</button></section>
+<section id="rotate" class="screen"><div class="phone"></div><h2 style="color:var(--gold)">Turn your phone sideways</h2><p class="note">YODDHA plays best in landscape.</p><p class="note" id="iosFsHint" hidden>For full screen on iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>, then open YODDHA from your home screen.</p><button class="btn main fsToggle" id="rotFs">Full screen</button><button class="btn" id="rotOk">Play anyway</button></section>
 
 <script type="importmap">
 { "imports": {
