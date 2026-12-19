@@ -54,6 +54,11 @@ sed -e 's#https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js#./ven
     -e '/rel="preconnect"/d' \
     "$ROOT/index.html" > "$W/index.html"
 grep -q 'vendor/three/build' "$W/index.html" || { echo "importmap rewrite failed"; exit 1; }
+# Stamp script URLs with a build version so browsers never mix cached old modules with a new page.
+V="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || date +%s)$(git -C "$ROOT" diff --quiet 2>/dev/null || echo "-$(date +%s)")"
+sed -i "s#from '\./\([a-z0-9_-]*\)\.js'#from './\1.js?v=$V'#g" "$W"/src/*.js
+sed -i "s#src=\"\./src/main\.js\"#src=\"./src/main.js?v=$V\"#; s#vendor/peerjs/peerjs.min.js#vendor/peerjs/peerjs.min.js?v=$V#" "$W/index.html" "$W/src/net.js"
+grep -q "main.js?v=$V" "$W/index.html" || { echo "version stamp failed"; exit 1; }
 if [ "$WEB_ONLY" = 1 ]; then
   rm -rf "$OUT/web" && cp -r "$W" "$OUT/web"
   echo "Website ready in $OUT/web ($(du -sh "$OUT/web" | cut -f1))"
