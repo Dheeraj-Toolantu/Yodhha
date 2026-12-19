@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Builds the YODDHA Android app (dist/YODDHA.apk) without Gradle or the full SDK.
+# With --web it only assembles the self-contained website into dist/web (used for
+# Firebase Hosting) and needs nothing but curl and tar.
 #
 # Needs: JDK (javac, keytool), aapt, dalvik-exchange (dx), zipalign, apksigner.
 # On Ubuntu/Debian:  sudo apt-get install aapt zipalign apksigner dalvik-exchange openjdk-17-jdk
 # Downloads once into android/build/cache: android.jar (API 34), three.js 0.170.0, game fonts.
 set -euo pipefail
+WEB_ONLY=0; [ "${1:-}" = "--web" ] && WEB_ONLY=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 B="$HERE/build"; C="$B/cache"; OUT="$ROOT/dist"
@@ -12,7 +15,7 @@ mkdir -p "$C" "$OUT"
 rm -rf "$B/apk" && mkdir -p "$B/apk/obj" "$B/apk/gen" "$B/apk/assets/www"
 
 ANDROID_JAR="${ANDROID_JAR:-$C/android-34.jar}"
-if [ ! -f "$ANDROID_JAR" ]; then
+if [ "$WEB_ONLY" = 0 ] && [ ! -f "$ANDROID_JAR" ]; then
   echo "Fetching android.jar (API 34)…"
   curl -fsSL -o "$ANDROID_JAR" https://raw.githubusercontent.com/Sable/android-platforms/master/android-34/android.jar
 fi
@@ -46,6 +49,11 @@ sed -e 's#https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js#./ven
     -e '/rel="preconnect"/d' \
     "$ROOT/index.html" > "$W/index.html"
 grep -q 'vendor/three/build' "$W/index.html" || { echo "importmap rewrite failed"; exit 1; }
+if [ "$WEB_ONLY" = 1 ]; then
+  rm -rf "$OUT/web" && cp -r "$W" "$OUT/web"
+  echo "Website ready in $OUT/web ($(du -sh "$OUT/web" | cut -f1))"
+  exit 0
+fi
 
 echo "Compiling…"
 aapt package -f -m -M "$HERE/AndroidManifest.xml" -S "$HERE/res" -I "$ANDROID_JAR" -J "$B/apk/gen" -A "$B/apk/assets" -F "$B/apk/unsigned.apk"

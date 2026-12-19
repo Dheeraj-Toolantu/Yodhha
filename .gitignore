@@ -4,3 +4,5 @@ node_modules/
 android/build/
 android/*.jks
 dist/*.idsig
+dist/web/
+.firebase/

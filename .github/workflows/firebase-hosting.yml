@@ -1,0 +1,29 @@
+# Deploys the game to Firebase Hosting on every push to main, and posts a
+# preview link on pull requests. Needs two repository settings:
+#   secret   FIREBASE_SERVICE_ACCOUNT  – JSON key of a service account with the
+#                                        "Firebase Hosting Admin" role
+#   variable FIREBASE_PROJECT_ID       – your Firebase project ID
+name: Firebase Hosting
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.FIREBASE_PROJECT_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build website
+        run: bash android/build.sh --web
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ vars.FIREBASE_PROJECT_ID }}
+          channelId: ${{ github.event_name == 'pull_request' && '' || 'live' }}
