@@ -14,6 +14,7 @@ import { AI, dummyInput } from './ai.js';
 import { Match, Fighter, VICTORY_NAMES } from './combat.js';
 import { RIM } from './model.js';
 import { Net, unpackInput, EMOJI } from './net.js';
+import { BattleRoyale } from './br_ui.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -333,7 +334,8 @@ class Game {
     const t = this.save.settings.touch;
     const want = this.screen === 'hud' && (t === 'on' || (t === 'auto' && isTouch));
     $('#touch').classList.toggle('show', want);
-    if (!want) this.input.releaseTouch?.();
+    if (!want && !this.br) this.input.releaseTouch?.();
+    this.brc?.touchVis();
   }
   openSettings() { this.overlay('settings'); }
 
@@ -403,6 +405,7 @@ class Game {
     $('#pLvl').textContent = li.level; $('#pXp').style.width = (li.cur / li.need * 100) + '%';
   }
   menuGo(go) {
+    if (go === 'br') { this.brc ||= new BattleRoyale(this); return this.brc.open(); }
     if (go === 'online') return this.net.open();
     if (go === 'settings') return this.openSettings();
     if (go === 'legends') return this.showLegends();
@@ -585,6 +588,7 @@ class Game {
   androidBack() {
     if ($('#results.show') || $('#confirm.show')) return true;
     for (const id of ['moves', 'settings', 'legends']) if ($('#' + id).classList.contains('show')) { this.overlay(id, false); if (id === 'settings') this.applySettings(true); return true; }
+    if (this.brc?.back()) return true;
     if (this.match) { this.togglePause(!$('#pause').classList.contains('show')); return true; }
     if (this.screen === 'online') { this.net.leave(true); this.toMenu(); return true; }
     if (this.screen && this.screen !== 'menu' && this.screen !== 'title') { this.toMenu(); return true; }
@@ -892,6 +896,12 @@ class Game {
     requestAnimationFrame((tt) => this.loop(tt));
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.timeScale = 1; }
+    if (this.br) { // Rann Bhoomi battle royale owns the frame
+      this.br.frame(dt);
+      if (this.grade) this.grade.uniforms.uT.value = t / 1000;
+      this.composer.render();
+      return;
+    }
     const ts = this.paused ? 0 : this.timeScale;
     const sdt = dt * ts;
     if (this.match && this.match.cfg.online) {

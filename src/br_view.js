@@ -1,0 +1,552 @@
+// Battle royale presentation: warrior puppets (the roster's own models, re-armed with looted
+// weapons), the vimana, loot, projectiles, telegraphs, third-person camera, controls and HUD.
+import * as THREE from 'three';
+import { byId, ROSTER } from './data.js';
+import { Fighter } from './combat.js';
+import { BRWorld } from './br_world.js';
+import { FAMILIES, ITEM, TIER, ELEMENTS, FEATURE, THEMES, TRADES, weaponStats, LOOT_RULES } from './br_rules.js';
+import { PLANE_Y } from './br_sim.js';
+import { Z } from './br_mapgen.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const V = new THREE.Vector3(), V2 = new THREE.Vector3();
+const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+
+// Small line icons per weapon family / item kind (stroke = currentColor).
+const ICON = {
+  fists: '<circle cx="12" cy="12" r="5"/><path d="M8 9h8"/>',
+  sword: '<path d="M5 19L17 7l2-2M14 10l-6 6M6 14l4 4M4 20l2-2"/>',
+  gada: '<circle cx="16" cy="8" r="4.5"/><path d="M13 11L5 19"/>',
+  dhal: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/>',
+  bhala: '<path d="M4 20L17 7M17 7l3-4-4 3z"/>',
+  bow: '<path d="M7 3c8 4 8 14 0 18M7 3v18M4 12h15M19 12l-3-2M19 12l-3 2"/>',
+  chakra: '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+  staff: '<path d="M5 19L19 5M4 17l3 3M17 4l3 3"/>',
+  relic: '<path d="M12 3l6 9-6 9-6-9z"/><path d="M12 8l2.5 4L12 16l-2.5-4z"/>',
+  armour: '<path d="M6 5l6-2 6 2v6c0 5-3 8-6 10-3-2-6-5-6-10z"/>',
+  heal: '<path d="M12 6v12M6 12h12"/>', stam: '<path d="M13 3L6 13h5l-1 8 7-10h-5z"/>', ammo: '<path d="M4 20L18 6M15 5l4-1-1 4M7 21l-3-1 1-3"/>',
+  coin: '<circle cx="12" cy="12" r="7"/><path d="M12 8v8M9.5 10h5"/>', mat: '<path d="M6 9l6-5 6 5-2 9H8z"/>', scroll: '<path d="M6 5h11a2 2 0 010 4H8v10H6a2 2 0 010-4h11"/>', ward: '<circle cx="12" cy="12" r="8"/><path d="M12 7v10M8 12h8"/>',
+};
+const icon = (k, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k] || ICON.relic}</svg>`;
+const kindOf = (it) => (it.fam && it.fam !== 'relic' ? it.fam : it.fam === 'relic' ? 'relic' : it.kind);
+export function itemLine(id) {
+  const it = ITEM[id], t = TIER[it.tier], f = FAMILIES[it.fam];
+  let d = f ? f.role : it.desc || { armour: `Reduces damage by ${Math.round((it.armour || 0) * 100)}%`, heal: `Restores ${it.heal} health`, stam: 'Restores all stamina', ammo: 'Arrows for bows', coin: 'Trade at a royal bazaar', mat: 'Crafting material for the forge', ward: `Halves ${it.el} damage for 90 s` }[it.kind] || '';
+  if (it.sig) d = it.sig;
+  if (it.fam === 'relic') d = `${ELEMENTS[it.el].power}: ${ELEMENTS[it.el].desc}` + (it.charges ? ` (${it.charges} charges)` : '');
+  return { name: it.name, tier: t, desc: d, kind: kindOf(it) };
+}
+
+// ------------------------------------------------------------------ lore for discoveries
+const LORE = {
+  worship: 'An old place of quiet. Warriors lay down their weapons here; no blow can land inside the stones. Carvings tell of the first battle for these lands.',
+  school: 'A warriors’ gurukul. Strike every training post within the time to earn an ability scroll.',
+  railway: 'Once a gathering hall for caravans, now an armoury where weapons and armour lie on the racks.',
+  metro: 'A sealed weapon vault. Its tunnels lead far underground to another vault.',
+};
+
+export class BRView {
+  constructor(game, sim, map, opts) {
+    this.g = game; this.sim = sim; this.map = map; this.opts = opts;
+    this.scene = game.scene; this.cam = game.camera;
+    this.world = new BRWorld(this.scene, map, game.q);
+    this.puppets = new Map(); this.projMeshes = new Map(); this.decals = [];
+    this.local = sim.players.find((p) => p.local);
+    this.camYaw = Math.atan2(sim.flight.dx, sim.flight.dz); this.camPitch = 0.25; this.camDist = 7; this.camPos = new THREE.Vector3(0, PLANE_Y + 10, 0);
+    this.prevBtn = {}; this.t = 0; this.discovered = new Set(); this.mapMarker = null;
+    this.buildPlane(); this.buildLootPool(); this.buildGlider();
+    this.bindControls();
+    this.cam.far = 2600; this.cam.updateProjectionMatrix();
+    this.bindHud();
+  }
+  dispose() {
+    for (const pp of this.puppets.values()) pp.f.dispose(); this.puppets.clear();
+    for (const m of this.projMeshes.values()) this.scene.remove(m); this.projMeshes.clear();
+    for (const d of this.decals) { this.scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); }
+    this.scene.remove(this.plane, this.lootGroup, this.glider); this.world.dispose();
+    this.cam.far = 420; this.cam.updateProjectionMatrix();
+    this.unbind?.(); document.exitPointerLock?.();
+    $('#brLabels').innerHTML = '';
+  }
+
+  // ---------------------------------------------------------------- scene pieces
+  buildPlane() { // the vimana: a gilded flying chariot with lotus wings
+    const g = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xd9a63a, metalness: 0.8, roughness: 0.3 }), red = new THREE.MeshStandardMaterial({ color: 0x9b1c22, roughness: 0.6 }), glow = new THREE.MeshBasicMaterial({ color: 0xffd080, toneMapped: false });
+    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(3, 14, 6, 12).rotateX(Math.PI / 2), gold); hull.scale.set(1, 0.6, 1); g.add(hull);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(5, 0.6, 12), red); deck.position.y = 1.6; g.add(deck);
+    for (let i = 0; i < 3; i++) { const t = new THREE.Mesh(new THREE.ConeGeometry(1.6 - i * 0.3, 4 - i, 8), gold); t.position.set(0, 3.6 + i * 0.2, -3 + i * 3); g.add(t); }
+    for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.SphereGeometry(5, 12, 6, 0, Math.PI), red); w.scale.set(1.6, 0.15, 0.9); w.position.set(s * 7, 0.8, 0); w.rotation.z = s * 0.25; g.add(w); const e = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), glow); e.position.set(s * 3, -1.4, -6.5); g.add(e); }
+    this.plane = g; this.scene.add(g);
+  }
+  buildGlider() { // the pankh: a saffron cloth canopy that opens near the ground
+    const geo = new THREE.SphereGeometry(2.4, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2.6); geo.scale(1.3, 0.55, 1);
+    this.glider = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xff8a1f, side: THREE.DoubleSide, roughness: 0.8 })); this.glider.visible = false; this.scene.add(this.glider);
+  }
+  buildLootPool() {
+    this.lootGroup = new THREE.Group(); this.scene.add(this.lootGroup);
+    const G = this.lootGeo = {
+      sword: new THREE.BoxGeometry(0.1, 1.1, 0.05), gada: new THREE.SphereGeometry(0.26, 10, 8), dhal: new THREE.CylinderGeometry(0.42, 0.42, 0.08, 18).rotateX(Math.PI / 2), bhala: new THREE.ConeGeometry(0.08, 1.4, 6),
+      bow: new THREE.TorusGeometry(0.45, 0.035, 6, 18, Math.PI), chakra: new THREE.TorusGeometry(0.3, 0.05, 6, 20), staff: new THREE.CylinderGeometry(0.04, 0.04, 1.4, 6), relic: new THREE.IcosahedronGeometry(0.3, 0),
+      armour: new THREE.BoxGeometry(0.6, 0.6, 0.25), heal: new THREE.SphereGeometry(0.2, 10, 8), stam: new THREE.SphereGeometry(0.18, 10, 8), ammo: new THREE.CylinderGeometry(0.12, 0.12, 0.7, 6), coin: new THREE.CylinderGeometry(0.22, 0.22, 0.06, 14).rotateX(Math.PI / 2),
+      mat: new THREE.DodecahedronGeometry(0.22, 0), scroll: new THREE.CylinderGeometry(0.08, 0.08, 0.55, 8).rotateZ(Math.PI / 2), ward: new THREE.OctahedronGeometry(0.25, 0), fists: new THREE.SphereGeometry(0.2),
+    };
+    this.lootMats = {}; for (const t of Object.values(TIER)) this.lootMats[t.id] = new THREE.MeshStandardMaterial({ color: t.color, emissive: t.color, emissiveIntensity: t.rank >= 2 ? 0.9 : 0.35, metalness: 0.4, roughness: 0.4 });
+    const beamGeo = new THREE.CylinderGeometry(0.12, 0.3, 14, 8, 1, true).translate(0, 7, 0);
+    this.lootPool = [];
+    for (let i = 0; i < 70; i++) {
+      const g = new THREE.Group(); const m = new THREE.Mesh(G.relic, this.lootMats.common); m.position.y = 0.7; g.add(m);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false })); ring.position.y = 0.05; g.add(ring);
+      const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); g.add(beam);
+      g.visible = false; this.lootGroup.add(g); this.lootPool.push({ g, m, ring, beam, lid: 0 });
+    }
+  }
+  assignLoot() {
+    const c = this.focus(); const near = [];
+    for (const l of this.sim.loot.values()) { const d = Math.abs(l.x - c.x) + Math.abs(l.z - c.z); if (d < 70) near.push([d, l]); }
+    near.sort((a, b) => a[0] - b[0]);
+    this.lootPool.forEach((s, i) => {
+      const e = near[i]; if (!e) { s.g.visible = false; s.lid = 0; return; }
+      const l = e[1], it = ITEM[l.item.id], t = TIER[it.tier];
+      s.g.visible = true; s.lid = l.lid; s.g.position.set(l.x, l.y, l.z);
+      s.m.geometry = this.lootGeo[kindOf(it)] || this.lootGeo.relic; s.m.material = this.lootMats[it.tier];
+      s.ring.material.color.set(t.color); s.beam.visible = t.rank >= 2; s.beam.material.color.set(t.color);
+    });
+  }
+
+  // ---------------------------------------------------------------- puppets
+  modelWeapons(p) {
+    const w = p.weapons[p.cur], fam = w ? ITEM[w.id].fam : 'fists', mw = { ...FAMILIES[fam].model };
+    if (p.shield && !mw.L) mw.L = 'shield';
+    return mw;
+  }
+  puppet(p) {
+    let pp = this.puppets.get(p.id);
+    const key = JSON.stringify(this.modelWeapons(p));
+    if (pp && pp.key === key) return pp;
+    const base = byId(p.defId) || ROSTER[0];
+    const def = { ...base, weapons: this.modelWeapons(p) };
+    const f = new Fighter(this.g, def, p.local ? 0 : 1, p.skin || 0, { noClones: true, boss: p.boss });
+    if (p.local) f.addMarker(0x3ab0ff);
+    if (pp) { f.cur.set(pp.f.cur); pp.f.dispose(); }
+    f.setState('idle');
+    pp = { f, key, mf: 0, deadT: 0 }; this.puppets.set(p.id, pp);
+    return pp;
+  }
+  updatePuppets(dt) {
+    const c = this.focus();
+    for (const p of this.sim.players) {
+      const d = Math.hypot(p.x - c.x, p.z - c.z);
+      let pp = this.puppets.get(p.id);
+      const want = p.state !== 'plane' && d < (pp ? 190 : 150) && !(p.state === 'dead' && pp && pp.deadT > 8);
+      if (!want) { if (pp) { pp.f.dispose(); this.puppets.delete(p.id); } continue; }
+      pp = this.puppet(p); const f = pp.f;
+      const ground = p.state === 'fall' ? p.y : p.swim ? -0.95 : this.map.ground(p.x, p.z);
+      const A = p.act;
+      let st = 'idle', move = null;
+      if (p.state === 'dead') { st = 'ko'; pp.deadT += dt; }
+      else if (p.state === 'fall') st = p.glide ? 'jump' : 'juggle';
+      else if (A?.type === 'attack' || A?.type === 'relic') {
+        const fam = A.type === 'relic' ? null : FAMILIES[A.fam];
+        const pose = A.type === 'relic' ? (A.el === 'wind' ? 'dashSlash' : 'cast') : A.heavy ? fam.heavyPose : fam.pose;
+        const su = Math.max(2, Math.round(A.wind * 60)), rec = Math.max(4, Math.round((A.dur - A.wind) * 60));
+        move = pp.move?.pose === pose && pp.move.startup === su ? pp.move : { pose, startup: su, active: 4, recovery: rec, limb: A.fam === 'bow' ? 'L' : 'R', spin: A.heavy && pose === 'spinSlash' ? 1 : 0, shoot: A.fam === 'bow' ? { frame: su } : undefined };
+        pp.move = move; st = 'attack'; f.mf = Math.floor(A.t * 60);
+      }
+      else if (A?.type === 'dodge' || A?.type === 'dash') st = 'dodge';
+      else if (A?.type === 'heal' || p.channel) st = 'outro';
+      else if (p.blocking) st = 'block';
+      else if (p.stun > 0.25) st = p.stun > 0.55 ? 'stagger' : 'hitstun';
+      else if (p.y > ground + 0.3 && !p.swim) st = 'jump';
+      else if (Math.hypot(p.vx, p.vz) > 0.6) st = 'walk';
+      if (this.sim.over && p.alive && p.place === 1) st = 'victory';
+      if (f.state !== st) { f.setState(st); if (st === 'victory') f.vic = null; }
+      f.move = move || (st === 'attack' ? f.move : null);
+      f.react = 'hitH';
+      f.pos.set(p.x, p.state === 'fall' ? 0 : Math.max(0, p.y - ground), p.z);
+      f.vel.set(p.vx, 0, p.vz); f.yaw = p.yaw;
+      f.hidden = false;
+      f.animate(dt, f);
+      f.model.root.position.y += ground;
+      if (f.blob) { f.blob.position.y = ground + 0.06; f.blob.visible = p.state !== 'fall' && !p.swim; }
+      if (f.marker) f.marker.position.y = ground + 0.07;
+      if (p.state === 'fall') { f.model.root.position.y = p.y; }
+    }
+    // the local player's glide canopy
+    const L = this.local, gl = L && L.state === 'fall' && L.glide; this.glider.visible = !!gl;
+    if (gl) { this.glider.position.set(L.x, L.y + 3.4, L.z); this.glider.rotation.y = L.yaw; }
+  }
+
+  // ---------------------------------------------------------------- projectiles + telegraphs
+  updateProj() {
+    const live = new Set();
+    for (const pr of this.sim.proj) {
+      live.add(pr.id); let m = this.projMeshes.get(pr.id);
+      if (!m) {
+        if (pr.type === 'chakra') { m = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 6, 20), new THREE.MeshBasicMaterial({ color: pr.el ? 0xff8a3a : 0xdfe8ff, toneMapped: false })); m.userData.spin = true; }
+        else if (pr.type === 'crescent') { m = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.12, 6, 20, Math.PI), new THREE.MeshBasicMaterial({ color: 0xfff0b0, toneMapped: false, transparent: true, opacity: 0.85 })); m.userData.flat = true; }
+        else m = this.g.fx.projectileMesh(pr.type === 'fireArrow' ? 'fireArrow' : 'arrow', pr.type === 'fireArrow' ? 0xff6a1a : 0xffe0a0);
+        this.scene.add(m); this.projMeshes.set(pr.id, m);
+      }
+      m.position.set(pr.x, pr.y, pr.z);
+      if (m.userData.spin) { m.rotation.x = Math.PI / 2; m.rotation.z += 0.5; }
+      else m.lookAt(V.set(pr.x + pr.vx, pr.y + pr.vy, pr.z + pr.vz));
+      if (pr.type === 'fireArrow' && Math.random() < 0.6) this.g.fx.fire(m.position, 0.4);
+    }
+    for (const [id, m] of this.projMeshes) if (!live.has(id)) { this.scene.remove(m); m.traverse((o) => { if (o.geometry && !o.geometry.userData?.shared) {} }); this.projMeshes.delete(id); }
+  }
+  decal(x, z, r, color, life, pulse) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.82, r, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+    m.position.set(x, this.map.ground(x, z) + 0.12, z); m.renderOrder = 3; this.scene.add(m); this.decals.push({ m, life, ml: life, pulse });
+  }
+  updateDecals(dt) {
+    this.decals = this.decals.filter((d) => { d.life -= dt; const k = d.life / d.ml; d.m.material.opacity = (d.pulse ? 0.5 + 0.4 * Math.sin(this.t * 18) : 0.9) * Math.min(1, k * 3); if (d.life > 0) return true; this.scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); return false; });
+  }
+
+  // ---------------------------------------------------------------- events from the sim
+  onEvent(e) {
+    const fx = this.g.fx, au = this.g.audio, L = this.local, mine = e.pid && L && e.pid === L.id;
+    const near = (x, z, r = 45) => { const c = this.focus(); return Math.hypot(x - c.x, z - c.z) < r; };
+    const pl = (id) => this.sim.players.find((q) => q.id === id);
+    const at = (p, h = 1.2) => V.set(p.x, (p.state === 'fall' ? p.y : this.map.ground(p.x, p.z)) + h, p.z);
+    switch (e.type) {
+      case 'hit': {
+        const p = pl(e.pid), by = pl(e.by); if (!p) break;
+        const pp = this.puppets.get(p.id); if (pp) { pp.f.flash = 1; pp.f.flashC = new THREE.Color(by?.local ? 0x7ad0ff : e.el === 'fire' ? 0xff7a2a : e.el === 'thunder' ? 0xc9a6ff : 0xffb0a0); }
+        if (near(e.x, e.z)) { fx.sparks(at(p), by?.local ? 0x3ab0ff : 0xffa060, 14, 5, 0.09); au.play('hit', e.dmg > 15 ? 2 : 1); }
+        if (by?.local) this.popDamage(p, e.dmg, e.el);
+        if (mine) { this.g.screenFlash?.(0.12); this.hurtT = 0.5; this.hurtDir = by ? Math.atan2(by.x - p.x, by.z - p.z) : null; }
+        break;
+      }
+      case 'block': if (near(e.x, e.z)) { const p = pl(e.pid); if (p) fx.sparks(at(p, 1.3), 0xffffff, 10, 4, 0.07); au.play('block'); } break;
+      case 'parry': if (near(e.x, e.z)) { const p = pl(e.pid); if (p) { fx.burst(at(p, 1.3), 0xffffff, 1.4, 0.2); fx.flash(at(p, 1.3), 0xbfe0ff, 30, 0.2); } au.play('parry'); } if (mine) this.hint('Perfect parry!'); break;
+      case 'guardBreak': if (near(e.x, e.z)) au.play('guardBreak'); if (mine) this.hint('Guard broken!'); break;
+      case 'dodged': if (mine) this.hint('Dodged'); break;
+      case 'atk': { const p = pl(e.pid); if (p && near(p.x, p.z, 35)) au.play(e.fam === 'bow' ? 'charge' : e.heavy || e.fam === 'gada' ? 'heavy' : 'swish'); break; }
+      case 'shoot': { const p = pl(e.pid); if (p && near(p.x, p.z, 50)) au.play(e.ptype === 'chakra' ? 'zap' : 'bow'); break; }
+      case 'impact': if (near(e.x, e.z, 40)) fx.sparks(V.set(e.x, e.y, e.z), 0xffd0a0, 6, 3, 0.06); break;
+      case 'quake': if (near(e.x, e.z, 50)) { const y = this.map.ground(e.x, e.z) + 0.1; fx.ring(V.set(e.x, y, e.z), 0xffc070, e.r * 1.4, 0.4); if (e.big) this.g.cam.shake?.(0.3); au.play('heavy'); } break;
+      case 'relic': {
+        const E = ELEMENTS[e.el], p = pl(e.pid);
+        if (e.el === 'thunder') this.decal(e.x, e.z, e.r, E.color, e.tele + 0.1, true);
+        else if (e.el === 'fire' && p) this.decal(p.x, p.z, ELEMENTS.fire.radius, E.color, e.tele, true);
+        if (p && near(p.x, p.z)) { fx.aura(at(p, 0), E.color, 2, 6); au.play('charge'); }
+        break;
+      }
+      case 'bolt': if (near(e.x, e.z, 80)) { const y = this.map.ground(e.x, e.z); fx.beam(V.set(e.x, y + 40, e.z), V2.set(0, -1, 0), 0xc9a6ff, 40, 0.4); fx.ring(V.set(e.x, y + 0.1, e.z), 0xc9a6ff, e.r * 1.3, 0.4); fx.flash(V.set(e.x, y + 2, e.z), 0xc9a6ff, 80, 0.25); au.thunder?.(); this.g.cam.shake?.(0.25); } break;
+      case 'flame': if (near(e.x, e.z)) { const y = this.map.ground(e.x, e.z); for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2; fx.fire(V.set(e.x + Math.cos(a) * e.r, y, e.z + Math.sin(a) * e.r), 1); } au.play('boom'); } break;
+      case 'tide': { const p = pl(e.pid); if (p && near(p.x, p.z)) fx.aura(at(p, 0), 0x3ac8ff, 2, 10); break; }
+      case 'healStart': if (mine) this.hint(`Using ${ITEM[e.item].name}…`); break;
+      case 'sfx': { const p = pl(e.pid); if (p && near(p.x, p.z, 30)) au.play(e.s === 'heal' ? 'ui' : e.s); break; }
+      case 'jump': if (mine) { au.play('wind'); this.hint('Steer with the stick; the pankh opens near the ground'); } break;
+      case 'land': { const p = pl(e.pid); if (p && near(p.x, p.z, 40)) { fx.ring(V.set(p.x, this.map.ground(p.x, p.z) + 0.1, p.z), 0xd8c8a0, 2.2, 0.4); au.play('land'); } if (mine) this.hint('Find a weapon! Walk to glowing loot and press Use (F).'); break; }
+      case 'pick': if (mine) { const it = ITEM[e.item]; this.toast(`<b style="color:${TIER[it.tier].color}">${esc(e.msg)}</b>`); au.play('ui'); } break;
+      case 'msg': if (mine) e.quiet ? this.hint(e.msg) : this.toast(esc(e.msg)); break;
+      case 'swap': if (mine) au.play('ui'); break;
+      case 'zone': this.g.banner(`<span style="font-size:.32em;display:block">${esc(e.msg)}</span>`, 2400); au.play('gong'); break;
+      case 'tunnel': if (mine) { au.play('teleport'); this.g.screenFlash?.(0.5); } break;
+      case 'forged': if (mine) au.play('parry'); break;
+      case 'lore': if (mine) this.showLore(e.poi, e.gurukul); break;
+      case 'tradeMenu': if (mine) this.showTrade(e.obj); break;
+      case 'kill': {
+        const p = pl(e.pid), by = pl(e.by);
+        if (p && near(p.x, p.z, 60)) au.play('ko');
+        if (by?.local && p) this.g.banner(`<span style="font-size:.3em;display:block">Defeated ${esc(p.name)}</span>`, 1600);
+        if (mine) this.onLocalDeath(by, e);
+        break;
+      }
+      case 'win': this.onWin(e.pid); break;
+    }
+  }
+  popDamage(p, dmg, el) {
+    const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.4, p.z).project(this.cam); if (v.z > 1) return;
+    const d = document.createElement('div'); d.className = 'pop brdmg'; d.textContent = Math.max(1, dmg); d.style.color = el === 'fire' ? '#ff8a3a' : el === 'thunder' ? '#d2b4ff' : '#fff2c0';
+    d.style.left = ((v.x + 1) / 2 * innerWidth + (Math.random() - 0.5) * 30) + 'px'; d.style.top = ((1 - v.y) / 2 * innerHeight) + 'px'; document.body.appendChild(d); setTimeout(() => d.remove(), 900);
+  }
+  toast(html) { const t = $('#brToast'); const el = document.createElement('div'); el.innerHTML = html; t.prepend(el); setTimeout(() => el.remove(), 3200); while (t.children.length > 4) t.lastChild.remove(); }
+  hint(text) { const h = $('#brHint'); h.textContent = text; h.classList.add('on'); clearTimeout(this.hintT); this.hintT = setTimeout(() => h.classList.remove('on'), 2200); }
+
+  // ---------------------------------------------------------------- controls
+  bindControls() {
+    const cv = $('#gl'), on = [];
+    const add = (el, ev, fn, o) => { el.addEventListener(ev, fn, o); on.push([el, ev, fn, o]); };
+    this.mouse = { l: false, r: false };
+    add(cv, 'mousedown', (e) => {
+      if (this.g.paused || $('#brMapBig').classList.contains('show')) return;
+      if (document.pointerLockElement !== cv) { if (!isTouch) cv.requestPointerLock?.(); return; }
+      if (e.button === 0) this.mouse.l = true; if (e.button === 2) this.mouse.r = true;
+    });
+    add(document, 'mouseup', (e) => { if (e.button === 0) this.mouse.l = false; if (e.button === 2) this.mouse.r = false; });
+    add(cv, 'contextmenu', (e) => e.preventDefault());
+    add(document, 'mousemove', (e) => { if (document.pointerLockElement !== cv) return; this.camYaw -= e.movementX * 0.0026; this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.0022, -0.45, 1.1); });
+    add(cv, 'wheel', (e) => { this.camDist = THREE.MathUtils.clamp(this.camDist + Math.sign(e.deltaY) * 0.8, 4, 14); }, { passive: true });
+    this.keys = {};
+    add(document, 'keydown', (e) => {
+      if (e.repeat || e.target.closest?.('input,select,textarea')) return;
+      const k = e.code; this.keys[k] = true;
+      if (k === 'KeyM' || k === 'Tab') { e.preventDefault(); this.toggleMap(); }
+      if (k === 'Escape' && $('#brMapBig').classList.contains('show')) this.toggleMap(false);
+    });
+    add(document, 'keyup', (e) => { this.keys[e.code] = false; });
+    // touch look: drag anywhere on the right side that is not a button
+    const look = $('#brLook'); let lid = null, lx = 0, ly = 0;
+    add(look, 'touchstart', (e) => { for (const t of e.changedTouches) if (lid === null) { lid = t.identifier; lx = t.clientX; ly = t.clientY; } e.preventDefault(); }, { passive: false });
+    add(document, 'touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === lid) { this.camYaw -= (t.clientX - lx) * 0.0065; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (t.clientY - ly) * 0.005, -0.45, 1.1); lx = t.clientX; ly = t.clientY; } }, { passive: false });
+    const end = (e) => { for (const t of e.changedTouches) if (t.identifier === lid) lid = null; };
+    add(document, 'touchend', end); add(document, 'touchcancel', end);
+    add(look, 'pointerdown', (e) => { if (e.pointerType === 'touch') return; lid = 'p'; lx = e.clientX; ly = e.clientY; look.setPointerCapture(e.pointerId); });
+    add(look, 'pointermove', (e) => { if (lid !== 'p') return; this.camYaw -= (e.clientX - lx) * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (e.clientY - ly) * 0.005, -0.45, 1.1); lx = e.clientX; ly = e.clientY; });
+    add(look, 'pointerup', () => { if (lid === 'p') lid = null; });
+    $('#brMapBtn').onclick = () => this.toggleMap();
+    $('#brMapBig').onclick = (e) => this.mapClick(e);
+    this.unbind = () => on.forEach(([el, ev, fn, o]) => el.removeEventListener(ev, fn, o));
+  }
+  // Read devices into the local player's intents (edge-triggered actions).
+  readLocal(dt) {
+    const P = this.local; if (!P || !P.alive) return null;
+    const s = this.g.input.read(0), T = this.g.input.touchBtn, K = this.keys;
+    const pad = navigator.getGamepads?.()[0];
+    if (pad?.connected) { const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0; if (Math.abs(rx) > 0.15) this.camYaw -= rx * dt * 2.6; if (Math.abs(ry) > 0.15) this.camPitch = THREE.MathUtils.clamp(this.camPitch + ry * dt * 1.8, -0.45, 1.1); }
+    const fw = V.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw)), rt = V2.set(-fw.z, 0, fw.x);
+    const I = P.input;
+    I.mx = rt.x * s.x + fw.x * s.y; I.mz = rt.z * s.x + fw.z * s.y;
+    // buttons: held vs pressed
+    const held = {
+      light: s.light || this.mouse.l || T.brLight, heavy: s.heavy || this.mouse.r || T.brHeavy, block: s.block || T.brBlock || K.KeyC, dodge: s.dodge || T.brDodge,
+      jump: s.jump || T.brJump, special: s.special || K.KeyQ || T.brSpecial, heal: s.ult || K.KeyH || T.brHeal, use: K.KeyF || K.KeyE || T.brUse || pad?.buttons[3]?.pressed && false, swap: K.KeyR || K.Digit1 || K.Digit2 || K.KeyX || T.brSwap,
+    };
+    const press = (k) => held[k] && !this.prevBtn[k];
+    const out = { block: !!held.block };
+    for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'heal', 'swap', 'use']) out[k] = press(k);
+    // holding light keeps attacking
+    if (held.light && !P.act && !out.light && this.prevBtn.light) out.light = true;
+    Object.assign(this.prevBtn, held);
+    // aim: camera direction, softly snapped toward the nearest foe in front
+    let aimYaw = this.camYaw, aimPitch = -this.camPitch * 0.55 + 0.1, aimDist = 18;
+    const w = P.weapons[P.cur], st = weaponStats(w ? ITEM[w.id] : null), ranged = st.kind === 'ranged';
+    let best = null, bs = Infinity;
+    for (const o of this.sim.players) {
+      if (o === P || !o.alive || o.state !== 'ground') continue;
+      const dx = o.x - P.x, dz = o.z - P.z, d = Math.hypot(dx, dz), da = Math.abs(wrap(Math.atan2(dx, dz) - this.camYaw));
+      const lim = ranged ? (d < st.range ? 0.16 : 0) : d < st.range + 1.8 ? 0.9 : 0;
+      if (da < lim && da * 10 + d < bs) { bs = da * 10 + d; best = o; }
+    }
+    if (best) { aimYaw = Math.atan2(best.x - P.x, best.z - P.z); const d = Math.hypot(best.x - P.x, best.z - P.z); aimDist = d; if (ranged) aimPitch = Math.atan2(best.y + 1.1 - (P.y + 1.4), d) + d * 0.003; }
+    this.aimTarget = best;
+    P.aimYaw = aimYaw; P.aimPitch = aimPitch; I.aimDist = aimDist;
+    return out;
+  }
+  // Context action for Use: nearest loot, else nearest objective.
+  useTarget() {
+    const P = this.local; if (!P || P.state !== 'ground') return null;
+    let best = null, bd = 2.6;
+    for (const l of this.sim.loot.values()) { const d = Math.hypot(l.x - P.x, l.z - P.z); if (d < bd) { bd = d; best = l; } }
+    if (best) return { loot: best };
+    const o = this.sim.nearestObjective(P, 4.5); if (o) return { obj: o };
+    return null;
+  }
+
+  // ---------------------------------------------------------------- camera
+  focus() { const P = this.local; if (P && (P.alive || !this.spectate)) return P; return this.spectate || P || { x: 0, y: 0, z: 0 }; }
+  updateCamera(dt) {
+    const P = this.focus(), sim = this.sim, cam = this.cam;
+    let tx, ty, tz, dist = this.camDist;
+    if (P.state === 'plane') { const pp = sim.planePos(); tx = pp.x; ty = pp.y; tz = pp.z; dist = 34; }
+    else if (P.state === 'fall') { tx = P.x; ty = P.y + 2; tz = P.z; dist = 12; }
+    else { tx = P.x; ty = (P.swim ? -0.4 : this.map.ground(P.x, P.z) + Math.max(0, P.y - this.map.ground(P.x, P.z))) + 1.75; tz = P.z; }
+    const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
+    const fx = Math.sin(this.camYaw) * cp, fz = Math.cos(this.camYaw) * cp;
+    const sh = P.state === 'ground' ? 0.85 : 0;
+    const rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw); // screen right
+    let x = tx - fx * dist + rx * sh, z = tz - fz * dist + rz * sh, y = ty + sp * dist + 0.6;
+    y = Math.max(y, this.map.ground(x, z) + 0.8, 0.6);
+    const k = 1 - Math.exp(-14 * dt);
+    this.camPos.x += (x - this.camPos.x) * k; this.camPos.y += (y - this.camPos.y) * k; this.camPos.z += (z - this.camPos.z) * k;
+    if (P.state === 'plane' || this.camSnap) { this.camPos.set(x, y, z); this.camSnap = false; }
+    cam.position.copy(this.camPos);
+    if (this.g.cam.shakeA > 0.001) { const s = this.g.cam.shakeA * 0.2; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; this.g.cam.shakeA *= Math.exp(-dt * 9); }
+    cam.lookAt(tx + rx * sh * 0.5, ty + 0.2 - (P.state === 'ground' ? 0 : 1), tz + rz * sh * 0.5);
+    this.world.follow(V.set(tx, ty, tz));
+  }
+
+  // ---------------------------------------------------------------- frame
+  update(dt) {
+    this.t += dt;
+    const sim = this.sim, P = this.local;
+    // vimana
+    const pp = sim.planePos(); this.plane.visible = sim.phase === 'plane' || !pp.done;
+    this.plane.position.set(pp.x, pp.y - 4, pp.z); this.plane.rotation.y = Math.atan2(sim.flight.dx, sim.flight.dz);
+    this.updatePuppets(dt); this.updateProj(); this.updateDecals(dt);
+    if ((this.lootT = (this.lootT || 0) - dt) <= 0) { this.lootT = 0.25; this.assignLoot(); }
+    for (const s of this.lootPool) if (s.g.visible) { s.m.rotation.y += dt * 1.6; s.m.position.y = 0.7 + Math.sin(this.t * 2 + s.lid) * 0.12; }
+    this.world.setBarrier(sim.zone.x, sim.zone.z, sim.zone.r);
+    this.world.update(dt, this.g.fx, this.cam.position);
+    this.updateCamera(dt);
+    this.updateHud(dt);
+    // discovery of places
+    if (P && P.alive && P.state === 'ground') { const poi = sim.poiAt(P.x, P.z, 4); if (poi && !this.discovered.has(poi.id)) { this.discovered.add(poi.id); this.discover(poi); } }
+  }
+  discover(poi) {
+    const F = FEATURE[poi.cat], fn = F ? F.fn : poi.cat === 'ruins' ? 'Scattered weapons and supplies' : '';
+    const el = $('#brPlace'); el.innerHTML = `<b>${esc(poi.name)}</b><small>${esc(fn)}${poi.neutral ? ' · no fighting inside' : ''}</small>`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  }
+
+  // ---------------------------------------------------------------- HUD
+  bindHud() {
+    this.mm = $('#brMini').getContext('2d');
+    const big = $('#brMapBig canvas'); this.bigCtx = big.getContext('2d');
+  }
+  updateHud(dt) {
+    const sim = this.sim, P = this.local; if (!P) return;
+    const alive = sim.players.filter((p) => p.alive && !p.boss).length;
+    $('#brAlive').textContent = alive; $('#brKills').textContent = P.kills;
+    const Zn = sim.zone, tm = Math.ceil(sim.zoneTimer());
+    $('#brZone').textContent = sim.phase === 'plane' && Zn.stage === 0 ? (P.state === 'plane' ? 'Jump from the vimana!' : 'The Maya barrier gathers…') : Zn.phase === 'final' ? 'Last stand' : Zn.phase === 'wait' ? `Barrier closes in ${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}` : `Barrier closing · ${tm}s`;
+    const outside = P.alive && P.state === 'ground' && !sim.inZone(P.x, P.z);
+    $('#brZone').classList.toggle('warn', outside);
+    $('#brOut').classList.toggle('on', outside);
+    // health / stamina
+    $('#brHp i').style.width = (P.hp / P.maxHp * 100) + '%'; $('#brHp').classList.toggle('low', P.hp < 30);
+    $('#brSt i').style.width = (P.st / P.maxSt * 100) + '%';
+    $('#brHpN').textContent = Math.ceil(P.hp);
+    const buffs = []; if (P.armour) buffs.push(`<span style="color:${TIER[ITEM[P.armour.id].tier].color}">${icon('armour')}${Math.round(ITEM[P.armour.id].armour * 100)}%</span>`);
+    if (P.wards.fire > 0) buffs.push(`<span style="color:#ff8a3a">${icon('ward')}${Math.ceil(P.wards.fire)}s</span>`); if (P.wards.thunder > 0) buffs.push(`<span style="color:#c9a6ff">${icon('ward')}${Math.ceil(P.wards.thunder)}s</span>`);
+    for (const k in P.perks) buffs.push(`<span title="${k}">${icon('scroll')}</span>`);
+    if (P.reveal > 0) buffs.push(`<span style="color:#ffd27a">👁 ${Math.ceil(P.reveal)}s</span>`);
+    if (P.sanct) buffs.push('<span style="color:#9fe0a0">Sanctuary</span>'); if (P.inForest) buffs.push('<span style="color:#8fd08f">Hidden in forest</span>'); if (P.swim) buffs.push('<span style="color:#7fd0ff">Swimming</span>');
+    const bh = buffs.join(''); if (bh !== this.lastBuffs) { $('#brBuffs').innerHTML = bh; this.lastBuffs = bh; }
+    // inventory
+    const slot = (it, active, extra = '') => { if (!it) return `<div class="brSlot empty${active ? ' on' : ''}">${icon('fists')}<span>Bare hands</span></div>`; const I = ITEM[it.id], t = TIER[I.tier], st = weaponStats(I); return `<div class="brSlot${active ? ' on' : ''}" style="--tc:${t.color}">${icon(kindOf(I))}<span>${esc(I.name)}</span>${st.durability ? `<em style="width:${Math.max(0, it.dur / st.durability * 100)}%"></em>` : ''}${extra}</div>`; };
+    const bowAmmo = (it) => it && ITEM[it.id].fam === 'bow' ? `<b class="ammo">${P.arrows}${P.arrowsEl ? `+<i style="color:#ff8a3a">${P.arrowsEl}</i>` : ''}</b>` : '';
+    const relic = P.relic ? (() => { const I = ITEM[P.relic.id], E = ELEMENTS[I.el], cd = P.relicCd; return `<div class="brSlot relic" style="--tc:${TIER[I.tier].color};--ec:#${E.color.toString(16).padStart(6, '0')}">${icon('relic')}<span>${E.power}${P.relic.charges != null ? ` ×${P.relic.charges}` : ''}</span>${cd > 0 ? `<b class="cd">${Math.ceil(cd)}</b>` : ''}</div>`; })() : '';
+    const inv = slot(P.weapons[0], P.cur === 0, bowAmmo(P.weapons[0])) + slot(P.weapons[1], P.cur === 1, bowAmmo(P.weapons[1])) + (P.shield ? slot(P.shield, false) : '') + relic;
+    const bag = `<span>${icon('heal')}${P.herb}<small>herbs</small></span><span>${icon('heal')}${P.vial}<small>vials</small></span><span>${icon('stam')}${P.tonic}</span><span style="color:#f2c14e">${icon('coin')}${P.mudra}</span><span>${icon('mat')}${P.ore}<small>ore</small> ${P.cloth}<small>silk</small></span><span>◆${P.frag}<small>frag</small></span>`;
+    const h = inv + '|' + bag; if (h !== this.lastInv) { $('#brInv').innerHTML = inv; $('#brBag').innerHTML = bag; this.lastInv = h; }
+    // prompt
+    const u = this.useTarget(); let prompt = '';
+    if (P.state === 'plane') prompt = `<kbd>${isTouch ? 'Jump' : 'Space'}</kbd> Jump from the vimana`;
+    else if (u?.loot) { const d = itemLine(u.loot.item.id); prompt = `<kbd>${isTouch ? 'Use' : 'F'}</kbd> <b style="color:${d.tier.color}">${esc(d.name)}</b> <small style="color:${d.tier.color}">${d.tier.name}</small><br><small>${esc(d.desc)}</small>`; }
+    else if (u?.obj) prompt = `<kbd>${isTouch ? 'Use' : 'F'}</kbd> ${esc(objLabel(u.obj, sim))}`;
+    if (P.channel) prompt = `<div class="brBar"><i style="width:${Math.min(100, P.channel.t / P.channel.dur * 100)}%"></i></div>${esc({ lookout: 'Scouting', forge: 'Forging', agni: 'Holding the Agni flame', herbs: 'Gathering herbs' }[P.channel.type] || '')}…`;
+    if (P.act?.type === 'heal') prompt = `<div class="brBar"><i style="width:${Math.min(100, P.act.t / P.act.dur * 100)}%"></i></div>Healing…`;
+    if (prompt !== this.lastPrompt) { $('#brPrompt').innerHTML = prompt; $('#brPrompt').classList.toggle('on', !!prompt); this.lastPrompt = prompt; }
+    // crosshair + hurt indicator
+    const w = P.weapons[P.cur]; const ranged = w && FAMILIES[ITEM[w.id].fam].kind === 'ranged';
+    $('#brCross').className = (ranged ? 'on' : '') + (this.aimTarget ? ' lock' : '');
+    this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
+    const hi = $('#brHurt'); hi.style.opacity = this.hurtT * 2; if (this.hurtDir != null) hi.style.transform = `translate(-50%,-50%) rotate(${-(this.hurtDir - this.camYaw) * 180 / Math.PI}deg)`;
+    // touch buttons state
+    if ($('#brTouch').classList.contains('show')) {
+      $('#brTouch [data-act=brSpecial]').classList.toggle('ready', !!P.relic && P.relicCd <= 0);
+      $('#brTouch [data-act=brSpecial]').style.display = P.relic ? '' : 'none';
+      $('#brTouch [data-act=brUse]').classList.toggle('ready', !!u);
+      $('#brTouch [data-act=brJump]').textContent = P.state === 'plane' ? 'Drop' : 'Jump';
+    }
+    this.drawMini(); if ($('#brMapBig').classList.contains('show')) this.drawBig();
+    // kill feed
+    const fh = sim.feed.filter((f) => sim.t - f.t < 12).map((f) => `<div>${f.a ? `<b>${esc(f.a)}</b> ${icon(f.w in ICON ? f.w : 'fists')} ` : ''}${esc(f.b)}</div>`).join('');
+    if (fh !== this.lastFeed) { $('#brFeed').innerHTML = fh; this.lastFeed = fh; }
+    this.updateLabels();
+  }
+  updateLabels() {
+    const box = $('#brLabels'), c = this.focus(); const out = [];
+    for (const p of this.sim.players) {
+      if (p === this.local || !p.alive || p.state !== 'ground') continue;
+      const d = Math.hypot(p.x - c.x, p.z - c.z); if (d > 28) continue;
+      const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.5, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
+      out.push(`<div class="brTag${p.boss ? ' boss' : ''}" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%"><span>${esc(p.name)}</span><i><b style="width:${p.hp / p.maxHp * 100}%"></b></i></div>`);
+    }
+    const h = out.join(''); if (h !== this.lastLabels) { box.innerHTML = h; this.lastLabels = h; }
+  }
+  mapXY(x, z, s, cx, cz, size) { return [(x - cx) * s + size / 2, (z - cz) * s + size / 2]; }
+  drawZoneAndMarks(g, s, cx, cz, size) {
+    const sim = this.sim, Zn = sim.zone, P = (x, z) => this.mapXY(x, z, s, cx, cz, size);
+    g.lineWidth = 2; g.strokeStyle = 'rgba(120,200,255,0.95)'; let [x, y] = P(Zn.x, Zn.z); g.beginPath(); g.arc(x, y, Zn.r * s, 0, Math.PI * 2); g.stroke();
+    if (Zn.to && Zn.phase !== 'final') { g.strokeStyle = 'rgba(255,255,255,0.9)'; g.setLineDash([5, 4]); [x, y] = P(Zn.to.x, Zn.to.z); g.beginPath(); g.arc(x, y, Zn.to.r * s, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    if (sim.phase === 'plane') { const f = sim.flight; g.strokeStyle = 'rgba(255,215,120,0.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(...P(f.ax, f.az)); g.lineTo(...P(f.bx, f.bz)); g.stroke(); const pp = sim.planePos(); [x, y] = P(pp.x, pp.z); g.fillStyle = '#ffd27a'; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+    if (this.mapMarker) { [x, y] = P(this.mapMarker.x, this.mapMarker.z); g.fillStyle = '#ffb22e'; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5, y - 10); g.lineTo(x + 5, y - 10); g.fill(); }
+    // enemies seen from a lookout, or sensed with the Keen Eye scroll
+    const L = this.local;
+    if (L && (L.reveal > 0 || L.perks.sense)) for (const o of sim.players) { if (o === L || !o.alive || o.state !== 'ground') continue; const d = Math.hypot(o.x - L.x, o.z - L.z); if (L.reveal > 0 ? d < 260 : d < 100 && !o.inForest) { [x, y] = P(o.x, o.z); g.fillStyle = o.boss ? '#b040ff' : '#ff4040'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } }
+    if (L) { const me = L.state === 'plane' ? sim.planePos() : L; [x, y] = P(me.x, me.z); g.save(); g.translate(x, y); g.rotate(-this.camYaw); g.fillStyle = '#3ab0ff'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, 7); g.lineTo(5, -5); g.lineTo(0, -2); g.lineTo(-5, -5); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+  }
+  drawMini() {
+    const g = this.mm, size = g.canvas.width, src = this.world.groundCanvas, sim = this.sim, L = this.focus();
+    const me = L.state === 'plane' ? sim.planePos() : L;
+    const view = L.state === 'plane' || L.state === 'fall' ? 700 : 260, s = size / view, k = src.width / this.map.W;
+    g.fillStyle = '#223'; g.fillRect(0, 0, size, size);
+    g.drawImage(src, (me.x - view / 2 + this.map.W / 2) * k, (me.z - view / 2 + this.map.W / 2) * k, view * k, view * k, 0, 0, size, size);
+    // outside the barrier tinted
+    this.drawZoneAndMarks(g, s, me.x, me.z, size);
+  }
+  toggleMap(on) {
+    const el = $('#brMapBig'); const show = on ?? !el.classList.contains('show'); el.classList.toggle('show', show);
+    if (show) { document.exitPointerLock?.(); const c = el.querySelector('canvas'); const sz = Math.floor(Math.min(innerWidth, innerHeight) * 0.92); c.width = c.height = sz * Math.min(2, devicePixelRatio); c.style.width = c.style.height = sz + 'px'; this.drawBig(); }
+  }
+  drawBig() {
+    const g = this.bigCtx, size = g.canvas.width, src = this.world.groundCanvas, W = this.map.W, s = size / W;
+    g.drawImage(src, 0, 0, size, size);
+    g.textAlign = 'center'; g.font = `600 ${Math.round(size / 70)}px Rajdhani, sans-serif`;
+    const col = { railway: '#ffcf6a', metro: '#6ac8ff', hospital: '#7affb0', school: '#ffe08a', fuel: '#ff8a3a', stadium: '#ff6a6a', hill: '#e0c090', worship: '#c8f0c8', park: '#9fe07a', commercial: '#ffd27a', industrial: '#c0b0a0', water: '#7fd0ff', ruins: '#d8c8b0' };
+    for (const p of this.map.pois) {
+      const [x, y] = this.mapXY(p.x, p.z, s, 0, 0, size);
+      g.fillStyle = col[p.cat] || '#fff'; g.beginPath(); g.arc(x, y, size / 220, 0, 7); g.fill();
+      if (['railway', 'metro', 'stadium', 'hill', 'commercial', 'industrial', 'school', 'hospital', 'fuel', 'worship'].includes(p.cat)) { g.fillStyle = 'rgba(0,0,0,.65)'; g.fillText(p.name, x + 1, y - size / 140 + 1); g.fillStyle = col[p.cat]; g.fillText(p.name, x, y - size / 140); }
+    }
+    this.drawZoneAndMarks(g, s, 0, 0, size);
+  }
+  mapClick(e) {
+    const c = $('#brMapBig canvas'); if (e.target !== c) { this.toggleMap(false); return; }
+    const r = c.getBoundingClientRect(), W = this.map.W;
+    const x = ((e.clientX - r.left) / r.width - 0.5) * W, z = ((e.clientY - r.top) / r.height - 0.5) * W;
+    this.mapMarker = { x, z }; this.drawBig(); this.g.audio.play('ui');
+  }
+  showLore(poiId, gurukul) {
+    const p = this.map.pois[poiId]; if (!p) return;
+    const box = $('#brLore'); box.querySelector('h3').textContent = p.name;
+    box.querySelector('p').textContent = gurukul ? LORE.school : LORE[p.cat] || LORE.worship;
+    box.classList.add('show'); clearTimeout(this.loreT); this.loreT = setTimeout(() => box.classList.remove('show'), 7000);
+  }
+  showTrade(objId) {
+    const P = this.local, box = $('#brTrade');
+    box.querySelector('.list').innerHTML = TRADES.map((t, i) => `<button class="btn" data-i="${i}">${esc(t.label)} <small>${Object.entries(t.give).map(([k, v]) => `${v} ${k === 'mudra' ? 'mudras' : k}`).join(' + ')}</small></button>`).join('') + `<p class="note">You have ${P.mudra} mudras, ${P.cloth} silk.</p>`;
+    box.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { this.onTrade?.(objId, +b.dataset.i); setTimeout(() => this.showTrade(objId), 50); }));
+    box.classList.add('show'); document.exitPointerLock?.();
+  }
+  onLocalDeath(by, e) {
+    this.spectate = by && by.alive ? by : null;
+    this.endScreen(false, e.place, by);
+  }
+  onWin(pid) {
+    const L = this.local; if (!L) return;
+    if (pid === L.id) this.endScreen(true, 1);
+    else if (L.alive === false && !this.endShown) this.endScreen(false, L.place);
+  }
+  endScreen(win, place, by) {
+    if (this.endShown && !win) return; this.endShown = true;
+    const L = this.local, total = this.sim.players.filter((p) => !p.boss).length;
+    setTimeout(() => this.onEnd?.({ win, place, kills: L.kills, dmg: Math.round(L.dmg), time: Math.round(this.sim.t), by: by?.name, total }), win ? 2600 : 1600);
+  }
+}
+
+function objLabel(o, sim) {
+  const p = sim.map.pois[o.poi];
+  switch (o.type) {
+    case 'vault': return 'Enter the vault tunnels';
+    case 'lookout': return 'Climb the watchtower: reveal nearby warriors';
+    case 'forge': return `Forge: upgrade your weapon (${LOOT_RULES.upgradeCost.fragments} fragments + ${LOOT_RULES.upgradeCost.ore} ore)`;
+    case 'trade': return 'Trade at the bazaar';
+    case 'lore': return 'Read the lore stone';
+    case 'altar': return 'Read the gurukul scrolls';
+    case 'trial': return 'Begin the training trial';
+    case 'agni': return 'Take the Agni flame (risky)';
+    case 'herbs': return 'Gather healing herbs';
+    case 'pool': return 'Touch the sacred waters';
+    case 'armoury': return 'Search the armoury racks';
+    case 'heal': return 'Rest in the healing cave';
+    case 'boss': return 'The Colosseum Guardian';
+  }
+  return p?.name || '';
+}
+export { icon, ICON };

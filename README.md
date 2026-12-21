@@ -64,6 +64,43 @@ Each player sees their own warrior on the left. Rematch or change fighters from 
 
 How it works: both phones run the same fixed-step simulation in lockstep. Each phone sends its inputs a few frames ahead over TCP (port 47615), so a normal Wi-Fi round trip never stalls the fight. Hosts announce themselves with UDP broadcasts on port 47616. Once a second the phones compare a checksum of the fight; if they ever disagree, the host sends its full state and both continue from it. For testing on a computer, open two browser tabs at `index.html?lan=test`; they connect through a BroadcastChannel.
 
+## Rann Bhoomi (battle royale on a real-world map)
+
+Menu → **Rann Bhoomi**. Up to 24 warriors (you, friends and CPU warriors) jump from a flying vimana onto a battlefield built from a real place, loot weapons and fight until one is left, while the Maya barrier closes in.
+
+1. **Pick the area.** Move the world map so the gold square covers the 5 km × 5 km area you want, or search for a place, use your location or pick a famous city. Choose your warrior, the world theme (*Itihasa*, epic India, or *Mistvale*, high fantasy), how places of worship are handled and how many CPU warriors join.
+2. **Smart battle conversion.** The game downloads that square's roads, railways, stations, hospitals, schools, fuel stations, parks, shops, industry, bridges, water, stadiums, hills and places of worship from OpenStreetMap (Overpass API) and converts each into a fantasy place. A 5 km square becomes a 2 km battlefield. If the map servers can't be reached, it builds a fictional land for that spot and says so.
+3. **Validation report.** Before the match you see what each feature became and the result of every check. A map that fails is repaired, regenerated (up to 2 more tries) or rejected.
+
+| Real feature | Becomes | Role in the match |
+| --- | --- | --- |
+| Primary / arterial roads | Royal ancient highways | Main routes, wide and readable, with gates, milestones and cover |
+| Local roads | Stone alleys | Shortcuts and ambush routes; dead ends are joined up |
+| Highways | Grand king's roads | Fast rotation (no vehicles); long sightlines broken with ruins and rocks |
+| Railway stations | Warrior armouries | Weapon and armour hubs |
+| Metro stations | Underground weapon vaults | High-value loot and fictional tunnels between vaults |
+| Hospitals / clinics | Healing caves | Healing items and a healing aura |
+| Schools / colleges | Gurukuls | Training trials and ability scrolls |
+| Fuel stations | Agni shrines | Fire relics and fire arrows; risky flame challenge |
+| Parks / gardens | Enchanted forests | Stealth (harder to spot), herbs, hidden paths |
+| Shopping / commercial | Royal bazaars | Coins, crafting materials and trading (no weapons sold) |
+| Industrial | Ancient forges | Weapon upgrades with fragments and star iron |
+| Bridges | Guarded stone bridges | Chokepoints, always with a ford or second crossing |
+| Lakes / rivers | Sacred waters | Swimming drains stamina; water relic, spirit pools |
+| Stadiums | Colosseum | Optional boss (the Guardian) with a mythic reward |
+| Hills | Hill fortresses / watchtowers | High ground; scouting reveals nearby warriors |
+| Places of worship / heritage | Sanctuaries of lore | No fighting inside, or left out of the play area (your choice) |
+
+Real names are never shown; every place gets a fictional name. Every feature can be switched off in *Conversion rules*.
+
+**Checks (all automatic):** enough land to play on; draw-call and object budgets for your graphics setting; long sightlines broken with cover; every bridge has an alternative crossing; walkable areas are connected; every required objective is reachable; no loot in unreachable places; every landing spot has at least 2 escape routes; every barrier stage leaves enough connected land.
+
+**Weapons:** sword, gada (breaks guards, hits an area), dhal shield (bigger parry window), bhala spear (longest reach, weaker indoors), bow (needs arrows), chakra (returning disc), staff, and elemental relics: fire (Flame Ring), water (Healing Tide), wind (Gale Step), thunder (Vajra Strike, telegraphed). Rarities: common, rare, epic, legendary (unique named weapons with one signature effect each) and mythic (limited charges, only from the Colosseum Guardian). Better loot comes from riskier places and objectives, not from richer real-world areas. Duplicates become crafting fragments. Loot tables are versioned and rolled only by the match authority.
+
+**Controls:** WASD move · mouse look (click to lock) · left click or J attack · right click or K heavy · C or L block (just before a hit: parry) · Shift dodge · Space jump / leave the vimana · F use or pick up · R swap weapon · Q relic · H heal · M map · Esc menu. Touch: stick, drag right side to look, buttons.
+
+**With friends:** *Host a room* gives a code; friends tap *Join with code*. The host picks the area and starts; everyone builds the same battlefield on their own device. The host's device runs the match (loot, damage, CPU warriors, barrier); the others move their own warrior and send their actions. Needs internet (PeerJS, like Internet battles).
+
 ## What's in it
 
 | Area | Included |
@@ -107,5 +144,13 @@ Internet and Wi-Fi battles cover friendly 1v1 with a room code. The BRD's live-s
 - `src/audio.js` – synthesised sound effects and music
 - `src/ai.js` – CPU opponent and practice dummy
 - `src/input.js` – keyboard, touch and gamepad input
+- `src/br_rules.js` – Rann Bhoomi conversion rules and themes, validation thresholds, weapon families, rarities, items and versioned loot tables
+- `src/br_geo.js` – place search, OpenStreetMap download (Overpass) and normalisation, offline fictional land
+- `src/br_mapgen.js` – smart battle conversion (grid, terrain, places, structures, loot, spawns) and map validation with repair, regeneration or rejection
+- `src/br_world.js` – battlefield rendering (terrain, instanced buildings and trees, bridges, water, sky, Maya barrier)
+- `src/br_sim.js` – battle royale simulation: drop, movement, weapons, relics, loot, objectives, barrier, CPU warriors
+- `src/br_view.js` – puppets, camera, controls, HUD, minimap
+- `src/br_net.js` – host-authoritative rooms, snapshots and inventory sync
+- `src/br_ui.js` – area picker, conversion report, match flow, results
 - `src/merge.js` – static mesh merging to keep draw calls low
 - `android/` – Android app (manifest, WebView activity, Wi-Fi bridge, icons, `build.sh`)

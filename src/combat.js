@@ -36,7 +36,7 @@ export class Fighter {
     this.input = blankInput(); this.prev = blankInput(); this.buf = {};
     this.ult = 0; this.wins = 0; this.gait = 0; this.time = Math.random() * 10;
     this.stats = { maxCombo: 0, parries: 0, damageTaken: 0, ultLanded: 0 };
-    if (def.id === 'chhayaketu') {
+    if (def.id === 'chhayaketu' && !opts.noClones) {
       this.clones = [];
       for (let i = 0; i < 4; i++) {
         const c = buildFighterModel(def, skin, { shadow: true, alpha: 0.75 });

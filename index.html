@@ -254,6 +254,110 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
 #rotate{align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:12px;background:rgba(8,4,10,.92);z-index:20}
 .phone{width:60px;height:100px;border:3px solid var(--gold);border-radius:10px;animation:rot 2s infinite}
 @keyframes rot{40%,60%{transform:rotate(-90deg)}}
+/* ---------------- Battle royale: Rann Bhoomi ---------------- */
+.mbtn.br{border-left-color:var(--saffron);background:linear-gradient(90deg,rgba(255,138,31,.3),transparent)}
+#brSetup{padding:0;background:#0d0812}
+.brWrap{display:flex;width:100%;height:100%}
+.brMapPane{position:relative;flex:1;min-width:0;background:#1a1420}
+#brLeaflet{position:absolute;inset:0;z-index:0}
+#brSquare{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid var(--gold);box-shadow:0 0 0 9999px rgba(10,6,14,.38),0 0 24px rgba(255,138,31,.6) inset;pointer-events:none;z-index:500}
+#brSquare span{position:absolute;left:0;top:-24px;font-weight:700;color:var(--gold);text-shadow:0 1px 3px #000;white-space:nowrap}
+.brTools{position:absolute;left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));right:10px;z-index:600;display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
+.brTools input,.brTools select{font:inherit;color:var(--ink);background:rgba(13,8,18,.9);border:1px solid rgba(242,193,78,.5);border-radius:6px;padding:7px 10px;min-height:38px}
+.brTools input{width:min(260px,40vw)}
+.brTools .btn{padding:7px 12px;font-size:15px;background:rgba(13,8,18,.9)}
+#brResults{position:absolute;top:48px;left:0;width:min(380px,70vw);max-height:40vh;overflow:auto;background:rgba(13,8,18,.95);border:1px solid rgba(242,193,78,.4);border-radius:6px;display:none}
+#brResults.show{display:block}#brResults button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 10px;font-size:14px;border-bottom:1px solid rgba(255,255,255,.08)}
+#brResults button:hover{background:rgba(255,138,31,.2)}
+.brCoords{position:absolute;left:10px;bottom:max(8px,env(safe-area-inset-bottom));z-index:600;font-size:13px;color:var(--dim);background:rgba(13,8,18,.8);padding:3px 8px;border-radius:4px}
+.brNoMap{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:30px;color:var(--dim)}
+.brSide{width:min(400px,42vw);overflow:auto;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 12px 16px;background:linear-gradient(180deg,#24120f,#120a0e);border-left:1px solid rgba(242,193,78,.3);display:flex;flex-direction:column;gap:8px}
+.brSide h2{font-size:clamp(26px,3.6vw,38px);color:var(--gold)}
+.brSide .set{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);font-size:15px}
+.brPicks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.brPicks button{padding:6px 4px;border-radius:6px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);font-size:14px;font-weight:700}
+.brPicks button.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset;color:var(--gold)}
+details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
+.brRuleRow{display:grid;grid-template-columns:24px minmax(0,1fr);gap:6px;align-items:start;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:13px;font-weight:500}
+.brRuleRow b{color:var(--ink)}.brRuleRow em{font-style:normal;color:var(--gold)}.brRuleRow small{display:block;color:var(--dim)}
+.brRuleRow input{width:20px;height:20px;accent-color:var(--saffron)}
+#brGen .panel{width:min(720px,96vw)}
+.brProg{height:6px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden;margin:8px 0}.brProg i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--saffron),var(--gold));transition:width .3s}
+.brChecks{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.brChecks div{display:grid;grid-template-columns:86px minmax(0,1fr);gap:8px;font-size:14px;padding:5px 8px;border-radius:4px;background:rgba(0,0,0,.25)}
+.brChecks b{font-size:12px;letter-spacing:.08em;text-transform:uppercase;align-self:start;padding-top:2px}
+.brChecks .pass b{color:#7aff9a}.brChecks .repaired b{color:#ffd27a}.brChecks .fail b{color:#ff6a6a}
+.brChecks small{display:block;color:var(--dim);font-weight:500}
+.brConv{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:5px;margin:6px 0}
+.brConv span{font-size:13px;background:rgba(0,0,0,.3);border-radius:4px;padding:4px 8px;font-weight:500}.brConv b{color:var(--gold)}
+#brPreview{width:100%;max-height:34vh;object-fit:contain;border-radius:6px;border:1px solid rgba(242,193,78,.3);background:#111}
+#brHud{pointer-events:none;padding:0}
+#brHud .tl{position:absolute;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:4px}
+.brStat{display:flex;gap:12px;font-family:'Rozha One',serif;font-size:22px;text-shadow:0 2px 4px #000}
+.brStat span{background:rgba(10,6,14,.6);border:1px solid rgba(242,193,78,.35);border-radius:6px;padding:0 10px}
+#brZone{font-size:15px;font-weight:700;background:rgba(10,6,14,.6);border-radius:6px;padding:2px 10px;width:max-content;color:#bfe4ff;border:1px solid rgba(120,200,255,.4)}
+#brZone.warn{color:#fff;background:rgba(160,30,40,.75);animation:blink .6s infinite}
+#brMiniWrap{position:absolute;right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+#brMini{width:clamp(120px,19vh,180px);height:clamp(120px,19vh,180px);border-radius:8px;border:2px solid rgba(242,193,78,.6);box-shadow:0 4px 14px rgba(0,0,0,.6);background:#223}
+#brMapBtn{pointer-events:auto;border:1px solid rgba(255,255,255,.3);background:rgba(10,6,14,.7);border-radius:6px;padding:3px 10px;font-size:13px}
+#brFeed{display:flex;flex-direction:column;gap:2px;align-items:flex-end;font-size:13px}
+#brFeed div{background:rgba(10,6,14,.65);padding:1px 8px;border-radius:4px;display:flex;align-items:center;gap:4px}#brFeed b{color:var(--gold)}
+.ic{width:1.3em;height:1.3em;vertical-align:middle;flex:none}
+#brBottom{position:absolute;left:50%;transform:translateX(-50%);bottom:max(10px,env(safe-area-inset-bottom));width:min(460px,46vw);display:flex;flex-direction:column;gap:4px;align-items:stretch}
+#brBuffs{display:flex;gap:8px;justify-content:center;font-size:13px;font-weight:700;min-height:18px}#brBuffs span{display:flex;align-items:center;gap:2px;text-shadow:0 1px 2px #000}
+#brHp{position:relative;height:16px;background:rgba(0,0,0,.6);border:1px solid rgba(242,193,78,.6);border-radius:3px;overflow:hidden}
+#brHp i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(180deg,#d6ffb0,#5ad04a 50%,#2a8a2a);transition:width .15s}
+#brHp.low i{background:linear-gradient(180deg,#ffb0a0,#e03a2a 50%,#8a1010)}
+#brHpN{position:absolute;right:6px;top:-1px;font-size:13px;font-weight:700;text-shadow:0 1px 2px #000}
+#brSt{height:5px;background:rgba(0,0,0,.6);border-radius:2px;overflow:hidden}#brSt i{display:block;height:100%;background:linear-gradient(90deg,#3ab8ff,#9fe8ff)}
+#brInvWrap{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+#brInv{display:flex;gap:5px}
+.brSlot{position:relative;width:88px;padding:4px 5px 6px;border-radius:6px;background:rgba(10,6,14,.72);border:1px solid var(--tc,rgba(255,255,255,.2));display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11px;font-weight:700;text-align:center;line-height:1.1;color:var(--tc,#ccc)}
+.brSlot .ic{width:26px;height:26px}.brSlot span{color:var(--ink);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brSlot.on{box-shadow:0 0 0 2px var(--tc,#fff),0 0 12px var(--tc,#fff)}.brSlot.empty{opacity:.55}
+.brSlot em{position:absolute;left:4px;bottom:2px;height:2px;background:var(--tc);border-radius:1px;max-width:calc(100% - 8px)}
+.brSlot .ammo{position:absolute;right:4px;top:2px;font-size:11px;color:#fff}
+.brSlot.relic{border-color:var(--ec)}.brSlot.relic .ic{color:var(--ec)}
+.brSlot .cd{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);border-radius:6px;font-size:22px;color:#fff}
+#brBag{display:flex;gap:8px;font-size:13px;font-weight:700;background:rgba(10,6,14,.6);padding:2px 8px;border-radius:6px}#brBag span{display:flex;align-items:center;gap:2px}#brBag small{font-size:10px;color:var(--dim);font-weight:500}
+#brPrompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);text-align:center;background:rgba(10,6,14,.78);border:1px solid rgba(242,193,78,.45);border-radius:8px;padding:6px 14px;font-size:16px;display:none;max-width:min(520px,80vw)}
+#brPrompt.on{display:block}#brPrompt small{color:var(--dim);font-size:13px}
+#brPrompt kbd{font-family:inherit;padding:0 7px;border-radius:4px;background:rgba(242,193,78,.25);border:1px solid var(--gold);color:var(--gold);margin-right:4px}
+.brBar{width:200px;height:6px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;margin:2px auto 4px}.brBar i{display:block;height:100%;background:var(--gold)}
+#brCross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;border:2px solid rgba(255,255,255,.75);opacity:0;transition:opacity .15s}
+#brCross.on{opacity:.9}#brCross.lock{border-color:#ff5050;box-shadow:0 0 10px #ff5050}
+#brCross::after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#fff}
+#brHurt{position:absolute;left:50%;top:50%;width:min(50vh,300px);height:min(50vh,300px);transform:translate(-50%,-50%);border-radius:50%;border-top:6px solid rgba(255,40,40,.8);opacity:0;pointer-events:none}
+#brOut{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 120px rgba(60,140,255,.55);opacity:0;transition:opacity .3s}#brOut.on{opacity:1}
+#brToast{position:absolute;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 84px);display:flex;flex-direction:column;gap:4px;font-size:15px}
+#brToast div{background:rgba(10,6,14,.78);border-left:3px solid var(--gold);padding:3px 10px;border-radius:4px;animation:emoIn .2s ease-out;max-width:min(360px,40vw)}
+#brHint{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-size:16px;font-weight:700;color:#fff;text-shadow:0 2px 4px #000;opacity:0;transition:opacity .3s;text-align:center;max-width:80vw}#brHint.on{opacity:1}
+#brPlace{position:absolute;left:50%;top:14%;transform:translateX(-50%);text-align:center;opacity:0;pointer-events:none}
+#brPlace b{display:block;font-family:'Rozha One',serif;font-weight:400;font-size:clamp(24px,4vw,40px);color:var(--gold);text-shadow:0 3px 0 #3a0c06,0 0 18px rgba(255,138,31,.6)}
+#brPlace small{font-size:15px;text-shadow:0 1px 3px #000}
+#brPlace.on{animation:brPlace 4s ease-out forwards}
+@keyframes brPlace{0%{opacity:0;transform:translate(-50%,10px)}10%,75%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
+#brPauseBtn{pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);top:max(8px,env(safe-area-inset-top));border:1px solid rgba(255,255,255,.25);background:rgba(10,6,14,.6);border-radius:6px;padding:2px 12px;font-size:14px}
+#brLabels{position:fixed;inset:0;pointer-events:none;z-index:1}
+.brTag{position:absolute;transform:translate(-50%,-100%);text-align:center;font-size:12px;font-weight:700;text-shadow:0 1px 2px #000;white-space:nowrap}
+.brTag i{display:block;width:46px;height:4px;margin:1px auto 0;background:rgba(0,0,0,.6);border-radius:2px;overflow:hidden}.brTag i b{display:block;height:100%;background:#ff5a4a}
+.brTag.boss span{color:#d8a0ff;font-size:14px}.brTag.boss i{width:90px}.brTag.boss i b{background:#b040ff}
+.brdmg{font-size:clamp(16px,2.6vw,24px) !important}
+#brMapBig{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(8,4,10,.82);flex-direction:column;gap:6px}
+#brMapBig.show{display:flex}#brMapBig canvas{border-radius:8px;border:2px solid rgba(242,193,78,.5);cursor:crosshair}#brMapBig p{margin:0;font-size:13px;color:var(--dim)}
+#brTouch{display:none;position:fixed;inset:0;z-index:2;opacity:var(--op);pointer-events:none}
+#brTouch.show{display:block}
+#brLook{position:absolute;right:0;top:0;bottom:0;width:58%;pointer-events:auto;touch-action:none}
+#brTouch .stick-zone{width:42%}
+#brTouch .tb[data-act=brSpecial].ready{border-color:#7affea;box-shadow:0 0 14px #7affea}
+#brTouch .tb[data-act=brUse].ready{border-color:var(--gold);box-shadow:0 0 14px var(--gold);background:radial-gradient(circle,rgba(255,215,120,.45),rgba(0,0,0,.4))}
+#brTouch .tb[data-act=brLight]{border-color:var(--gold)}
+.brPop{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:45;display:none}.brPop.show{display:block}
+#brLore,#brTrade{width:min(440px,90vw)}
+#brEnd .res-h{color:var(--gold)}
+@media (max-width:1100px) and (pointer:fine){#brBottom{left:max(12px,env(safe-area-inset-left));transform:none;width:min(380px,36vw)}}
+@media (max-height:440px){.brSlot{width:70px}.brSlot .ic{width:20px;height:20px}#brBottom{width:min(360px,40vw)}.brSide{gap:4px}.brSide h2{font-size:24px}#brToast{top:calc(max(8px,env(safe-area-inset-top)) + 70px)}}
+@media (pointer:coarse){#brInvWrap{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + clamp(150px,24vh,210px))}#brPrompt{top:40%}}
 @media (prefers-reduced-motion: reduce){*{animation-duration:.01s !important;transition:none !important}}
 @media (max-height:440px){
   #menu{justify-content:flex-start;overflow:auto;padding-top:10px}
@@ -299,6 +403,7 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
   <div class="logo">YODDHA</div>
   <div class="logo-sub" style="font-size:20px">Rise of Legends</div>
   <nav id="menuNav">
+    <button class="mbtn br" data-go="br">Rann Bhoomi <small>Battle royale on a real-world map</small></button>
     <button class="mbtn" data-go="story">Story <small>Chapter I · The Waking Shards</small></button>
     <button class="mbtn" data-go="quick">Quick fight <small>You vs CPU</small></button>
     <button class="mbtn" data-go="versus">Versus <small>Two players, one device</small></button>
@@ -394,6 +499,99 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
   <p class="note" id="olStatus"></p>
   <div class="row"><button class="btn" id="olBack">Back to menu</button></div>
 </div></section>
+
+<section id="brSetup" class="screen"><div class="brWrap">
+  <div class="brMapPane">
+    <div id="brLeaflet"></div>
+    <div id="brSquare"><span id="brSqLbl">5 km × 5 km battlefield</span></div>
+    <div class="brTools">
+      <input id="brSearch" placeholder="Search a city, area or landmark" autocomplete="off" enterkeyhint="search">
+      <button class="btn" id="brSearchBtn">Search</button>
+      <button class="btn" id="brLocate">My location</button>
+      <select id="brPreset" aria-label="Famous places"></select>
+      <div id="brResults"></div>
+    </div>
+    <div class="brCoords" id="brCoords"></div>
+  </div>
+  <div class="brSide">
+    <div class="top"><button class="back" id="brBack">Back</button></div>
+    <h2>Rann Bhoomi</h2>
+    <p class="note" style="margin:0">Move the map so the gold square covers the 5 km area you want. Smart battle conversion turns its roads, stations, parks, rivers and hills into a fantasy battlefield for up to 24 warriors.</p>
+    <h3 style="font-family:Rajdhani;font-size:14px;letter-spacing:.12em;color:var(--gold);margin-top:6px">YOUR WARRIOR</h3>
+    <div class="brPicks" id="brPicks"></div>
+    <div class="set"><label for="brTheme">World theme</label><select id="brTheme"></select></div>
+    <div class="set"><label for="brSanct">Places of worship and heritage</label><select id="brSanct"><option value="neutral">Neutral sanctuaries (no fighting)</option><option value="exclude">Excluded from the play area</option></select></div>
+    <div class="set"><label for="brBots">CPU warriors</label><select id="brBots"><option>7</option><option>11</option><option selected>15</option><option>19</option><option>23</option></select></div>
+    <details class="brRules"><summary>Conversion rules (real feature → fantasy)</summary><div id="brRules"></div></details>
+    <div class="row" style="justify-content:stretch;flex-wrap:wrap">
+      <button class="btn main" id="brGenerate" style="flex:1">Generate battlefield</button>
+    </div>
+    <h3 style="font-family:Rajdhani;font-size:14px;letter-spacing:.12em;color:var(--gold);margin-top:4px">PLAY WITH FRIENDS</h3>
+    <div class="row" style="justify-content:flex-start;margin-top:0"><button class="btn" id="brHost">Host a room</button></div>
+    <label class="olRow" style="margin:2px 0">Join with code <input id="brJoinCode" placeholder="ABC12" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn" id="brJoin">Join</button></label>
+    <p class="note" id="brSetupNote">Map data © OpenStreetMap contributors. Real place names are never shown in the game.</p>
+  </div>
+</div></section>
+
+<section id="brGen" class="screen overlay"><div class="panel">
+  <h2 id="brGenTitle">Forging the battlefield…</h2>
+  <p class="note" id="brGenStatus"></p>
+  <div class="brProg"><i id="brGenBar"></i></div>
+  <div id="brGenBody"></div>
+  <div class="row" id="brGenBtns"></div>
+</div></section>
+
+<section id="brLobby" class="screen overlay"><div class="panel">
+  <h2>Battle room</h2>
+  <div class="brCodeBox" style="display:flex;align-items:center;gap:12px;margin:4px 0 10px;padding:10px 14px;border-radius:8px;background:rgba(0,0,0,.4);border:1px dashed rgba(255,215,140,.5)"><span class="note">Room code</span><b id="brCode" style="font-size:34px;letter-spacing:.22em;color:#ffd98a;font-family:ui-monospace,Menlo,monospace;flex:1">·····</b><button class="btn" id="brCopy">Copy</button></div>
+  <p class="note" id="brLobbyNote"></p>
+  <div id="brLobbyList" class="ach"></div>
+  <div class="row"><button class="btn" id="brLobbyLeave">Leave</button><button class="btn main" id="brLobbyGo" hidden>Choose the area</button></div>
+</div></section>
+
+<section id="brHud" class="screen">
+  <div class="tl"><div class="brStat"><span title="Warriors alive">👥 <b id="brAlive">0</b></span><span title="Your defeats">⚔ <b id="brKills">0</b></span></div><div id="brZone"></div></div>
+  <button id="brPauseBtn">Menu</button>
+  <div id="brMiniWrap"><canvas id="brMini" width="180" height="180"></canvas><button id="brMapBtn">Map (M)</button><div id="brFeed"></div></div>
+  <div id="brToast"></div>
+  <div id="brHint"></div>
+  <div id="brPlace"></div>
+  <div id="brCross"></div><div id="brHurt"></div>
+  <div id="brPrompt"></div>
+  <div id="brBottom"><div id="brBuffs"></div><div id="brHp"><i></i><span id="brHpN"></span></div><div id="brSt"><i></i></div></div>
+  <div id="brInvWrap"><div id="brInv"></div><div id="brBag"></div></div>
+</section>
+<div id="brOut"></div>
+<div id="brLabels"></div>
+<section id="brTouch">
+  <div id="brLook"></div>
+  <div class="stick-zone"></div>
+  <div class="stick" id="brStick"><div class="knob" id="brKnob"></div></div>
+  <button class="tb" data-act="brLight" style="--s:82px;--r:20px;--b:24px">Attack</button>
+  <button class="tb" data-act="brHeavy" style="--s:62px;--r:112px;--b:20px">Heavy</button>
+  <button class="tb" data-act="brBlock" style="--s:58px;--r:192px;--b:14px">Block</button>
+  <button class="tb" data-act="brDodge" style="--s:54px;--r:108px;--b:96px">Dodge</button>
+  <button class="tb" data-act="brJump" style="--s:56px;--r:24px;--b:120px">Jump</button>
+  <button class="tb" data-act="brUse" style="--s:56px;--r:190px;--b:86px">Use</button>
+  <button class="tb" data-act="brSpecial" style="--s:54px;--r:30px;--b:190px">Relic</button>
+  <button class="tb" data-act="brHeal" style="--s:50px;--r:104px;--b:170px">Heal</button>
+  <button class="tb" data-act="brSwap" style="--s:46px;--r:176px;--b:158px">Swap</button>
+</section>
+<div id="brMapBig"><canvas></canvas><p>Click the map to place a marker · M or tap outside to close</p></div>
+<div id="brLore" class="brPop panel"><h3 style="color:var(--gold);font-size:26px"></h3><p></p><div class="row"><button class="btn main" onclick="this.closest('.brPop').classList.remove('show')">Close</button></div></div>
+<div id="brTrade" class="brPop panel"><h3 style="color:var(--gold);font-size:26px">Royal Bazaar</h3><div class="list plist"></div><div class="row"><button class="btn main" onclick="this.closest('.brPop').classList.remove('show')">Done</button></div></div>
+<section id="brPause" class="screen overlay"><div class="panel">
+  <h2>Rann Bhoomi</h2>
+  <div class="plist">
+    <button class="btn main" id="brResume">Resume</button>
+    <button class="btn" id="brHelp">Controls and rules</button>
+    <button class="btn" id="brPSettings">Settings</button>
+    <button class="btn fsToggle">Full screen</button>
+    <button class="btn" id="brQuit">Leave the battle</button>
+  </div>
+  <div id="brHelpBox" hidden class="note" style="margin-top:10px"></div>
+</div></section>
+<section id="brEnd" class="screen overlay"><div class="panel" id="brEndPanel"></div></section>
 
 <div id="emoBar" hidden></div>
 <div id="netWait">Waiting for your rival…</div>
