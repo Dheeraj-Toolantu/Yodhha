@@ -34,7 +34,7 @@ export const FEATURE = Object.fromEntries(FEATURES.map((f) => [f.key, f]));
 // Fantasy names and colours per world theme. Add a theme here to reskin every map.
 export const THEMES = {
   itihasa: {
-    name: 'Itihasa (epic India)',
+    name: 'Itihasa (epic India)', blurb: 'Golden afternoon over temples, banyans and marigold fields.',
     names: {
       arterial: 'Royal ancient highway', local: 'Stone alley', highway: "Grand King's Road", railway: 'Warrior Armoury', metro: 'Underground Weapon Vault',
       hospital: 'Healing Cave', school: 'Gurukul', fuel: 'Agni Shrine', park: 'Enchanted Forest', commercial: 'Royal Bazaar', industrial: 'Ancient Forge',
@@ -43,9 +43,10 @@ export const THEMES = {
     prefixes: ['Surya', 'Chandra', 'Vayu', 'Indra', 'Megha', 'Hiranya', 'Kesari', 'Neela', 'Agni', 'Prithvi', 'Tara', 'Kanaka', 'Shila', 'Vana', 'Ratna', 'Dhruva', 'Simha', 'Garuda', 'Padma', 'Kaveri'],
     colors: { field: '#7f8a4a', field2: '#9a8f58', forest: '#3d5a2a', bazaar: '#b8875a', forge: '#5a4a44', village: '#8f7a5a', colosseum: '#a88a64', sanctuary: '#8fa070', road: '#b5a58a', roadEdge: '#7d6c55', highway: '#c9b89a', water: '#2d6f8a', excluded: '#3a4a3a' },
     sky: { top: 0x3f6fae, horizon: 0xf2c79a, fog: 0xd8b893 },
+    look: { hemi: [0xcfe2ff, 0x6a5a40, 1.15], sun: [0xfff0d8, 2.6], sunDir: [0.5, 0.42, -0.6], fog: [190, 1.2], trees: 'broad', leaf: [0x3f6a2c, 0x58782f, 0x2f5a2a], plaster: 0xe8d9bc, roof: 0x9a4a2e, stone: 0xb9a48a, bank: [196, 176, 132], water: 0x2a6f8c, weather: 'petals', grass: 0x7a8a3a, flowers: [0xff9a2a, 0xffd84a, 0xff5a7a, 0xffffff], grade: { exposure: 1.15, contrast: 1.1, sat: 1.1, high: 0xffe2b8, shadow: 0x1c2a3a, tint: 0.12 } },
   },
   mistvale: {
-    name: 'Mistvale (high fantasy)',
+    name: 'Mistvale (high fantasy)', blurb: 'Cool misty vale of stone keeps, pine woods and drifting light motes.',
     names: {
       arterial: 'Old Imperial Road', local: 'Cobbled Lane', highway: 'Great Caravan Way', railway: 'Knight Armoury', metro: 'Deep Vault',
       hospital: 'Mending Grotto', school: 'Warrior Academy', fuel: 'Ember Temple', park: 'Faewood', commercial: 'Market Square', industrial: 'Dwarven Forge',
@@ -54,6 +55,67 @@ export const THEMES = {
     prefixes: ['Ash', 'Briar', 'Cinder', 'Dawn', 'Elder', 'Frost', 'Gale', 'Haven', 'Iron', 'Moss', 'Raven', 'Silver', 'Stone', 'Thorn', 'Willow', 'Amber', 'Mist', 'Oak', 'Storm', 'Wolf'],
     colors: { field: '#6f8a5a', field2: '#86906a', forest: '#2f5236', bazaar: '#a8906a', forge: '#4d4a50', village: '#857a66', colosseum: '#9a8a74', sanctuary: '#7f9a80', road: '#a8a090', roadEdge: '#6d675c', highway: '#bdb5a2', water: '#2a5f7a', excluded: '#34443a' },
     sky: { top: 0x4a6d96, horizon: 0xdcd6c8, fog: 0xc8c6b8 },
+    look: { hemi: [0xd8e4f0, 0x5a6a50, 1.2], sun: [0xfff4e4, 2.2], sunDir: [0.5, 0.45, -0.6], fog: [150, 1.0], trees: 'pine', leaf: [0x2f5236, 0x3e6a40, 0x2a4a34], plaster: 0xe0dccc, roof: 0x4e5a6a, stone: 0xa8a49a, bank: [170, 170, 140], water: 0x2a5f7a, weather: 'motes', grass: 0x6a8a52, flowers: [0xc8b0ff, 0xffffff], clouds: 1, grade: { exposure: 1.12, contrast: 1.08, sat: 1.0, high: 0xf0f0ff, shadow: 0x1a2a3a, tint: 0.1 } },
+  },
+  marubhumi: {
+    name: 'Marubhumi (desert kingdom)', blurb: 'Golden dunes, sandstone forts, date palms and dust storms.',
+    names: {
+      arterial: 'Caravan Road', local: 'Sand Lane', highway: 'Great Silk Road', railway: 'Camel Armoury', metro: 'Sunken Step-well Vault',
+      hospital: 'Oasis Cave', school: 'Desert Gurukul', fuel: 'Sun Fire Shrine', park: 'Palm Oasis', commercial: 'Spice Bazaar', industrial: 'Brass Forge',
+      bridge: 'Sandstone Bridge', water: 'Oasis Waters', stadium: 'Dune Colosseum', hill: 'Dune Fortress', worship: 'Sand Sanctuary', ruins: 'Buried Ruins',
+    },
+    prefixes: ['Thar', 'Swarna', 'Ret', 'Kesar', 'Ushna', 'Marut', 'Jaisal', 'Pushkar', 'Sona', 'Bhanu', 'Tapti', 'Rohi', 'Dhora', 'Mrig', 'Sambhar', 'Kanak', 'Lavan', 'Agni', 'Pila', 'Shushk'],
+    colors: { field: '#d2a868', field2: '#e2bc7c', forest: '#7a8a3e', bazaar: '#c98a4e', forge: '#6a4a3a', village: '#c4935e', colosseum: '#b98652', sanctuary: '#a8a466', road: '#e6c999', roadEdge: '#a2774a', highway: '#f0d6a8', water: '#2a8a96', excluded: '#8a6a4a' },
+    sky: { top: 0x3c7ec4, horizon: 0xffd7a0, fog: 0xe8c28c },
+    look: { hemi: [0xffe6c0, 0x9a6a3a, 1.2], sun: [0xffe0b0, 3.0], sunDir: [0.6, 0.55, -0.45], fog: [220, 1.25], trees: 'palm', leaf: [0x6f8a2c, 0x8a9a3a, 0x5a7a2a], plaster: 0xe8c08a, roof: 0xb86a3a, stone: 0xd0a070, bank: [230, 200, 150], water: 0x2a8a96, weather: 'dust', grass: 0xc8a050, flowers: [0xe0603a, 0xf0c040], dunes: 1, grade: { exposure: 1.12, contrast: 1.12, sat: 1.12, high: 0xffd8a0, shadow: 0x3a2a40, tint: 0.14 } },
+  },
+  himagiri: {
+    name: 'Himagiri (snow peaks)', blurb: 'Snowfields, deodar pines, frozen lakes and slate-roofed monasteries.',
+    names: {
+      arterial: 'Pilgrim Pass', local: 'Ice Track', highway: 'High Mountain Road', railway: 'Frost Armoury', metro: 'Glacier Vault',
+      hospital: 'Warm Spring Cave', school: 'Mountain Gurukul', fuel: 'Eternal Flame Shrine', park: 'Deodar Forest', commercial: 'Yak Market', industrial: 'Rune Forge',
+      bridge: 'Rope-and-Stone Bridge', water: 'Frozen Lake', stadium: 'Ice Colosseum', hill: 'Peak Citadel', worship: 'Snow Monastery', ruins: 'Frozen Ruins',
+    },
+    prefixes: ['Hima', 'Kailash', 'Shveta', 'Tusar', 'Nanda', 'Gauri', 'Shiva', 'Megha', 'Dhavala', 'Annapurna', 'Gangotri', 'Kedara', 'Sheeta', 'Parvat', 'Rohtang', 'Ladakh', 'Neel', 'Chandra', 'Hemant', 'Vayu'],
+    colors: { field: '#e4ebf0', field2: '#cfdbe4', forest: '#3e5a4a', bazaar: '#a8968a', forge: '#4a4650', village: '#b0a8a0', colosseum: '#a8b4bc', sanctuary: '#c4d4d8', road: '#9a948c', roadEdge: '#6a6a70', highway: '#b4aea4', water: '#6aa8c8', excluded: '#7a8a90' },
+    sky: { top: 0x2f6cc0, horizon: 0xd8e8f4, fog: 0xd4e2ec },
+    look: { hemi: [0xdfeeff, 0x8a9aa8, 1.3], sun: [0xfff6ea, 2.5], sunDir: [0.4, 0.5, -0.7], fog: [170, 1.1], trees: 'pine', leaf: [0x2a4a3a, 0x335a42, 0x24403a], snowCap: 1, plaster: 0xe4dccc, roof: 0x4a5058, stone: 0x9a9aa0, bank: [210, 220, 228], water: 0x6aa8c8, ice: 1, weather: 'snow', grass: 0xd8e4ec, flowers: [], grade: { exposure: 1.05, contrast: 1.08, sat: 0.95, high: 0xf4f8ff, shadow: 0x1c2c48, tint: 0.1 } },
+  },
+  varsha: {
+    name: 'Varsha (monsoon jungle)', blurb: 'Lush rain-soaked jungle, banana groves, swollen rivers and drifting rain.',
+    names: {
+      arterial: 'Mud Trail', local: 'Jungle Path', highway: 'Elephant Road', railway: 'Tiger Armoury', metro: 'Root Vault',
+      hospital: 'Herb Grotto', school: 'Forest Gurukul', fuel: 'Thunder Shrine', park: 'Deep Jungle', commercial: 'Rain Market', industrial: 'Bamboo Forge',
+      bridge: 'Vine Bridge', water: 'Monsoon River', stadium: 'Jungle Arena', hill: 'Cloud Fortress', worship: 'Lotus Sanctuary', ruins: 'Overgrown Ruins',
+    },
+    prefixes: ['Megha', 'Varuna', 'Indra', 'Shravan', 'Harit', 'Kadamba', 'Malabar', 'Sahya', 'Neela', 'Mayura', 'Kamal', 'Ashok', 'Champa', 'Vana', 'Jala', 'Bhadra', 'Kesari', 'Nila', 'Sindhu', 'Tamra'],
+    colors: { field: '#43763a', field2: '#5a7e3c', forest: '#1f4a24', bazaar: '#8a6a4a', forge: '#3e3a36', village: '#6a6a48', colosseum: '#7a7458', sanctuary: '#5a9a6a', road: '#7a5e44', roadEdge: '#4a3a2a', highway: '#8e7256', water: '#3a6a5a', excluded: '#2a3a2a' },
+    sky: { top: 0x4a5a6a, horizon: 0xa8b4b0, fog: 0x8e9c98 },
+    look: { hemi: [0xbcd0c8, 0x3a4a2a, 1.35], sun: [0xe8f0e8, 1.7], sunDir: [0.3, 0.7, -0.5], fog: [120, 0.9], trees: 'jungle', leaf: [0x2a6a2a, 0x3a7a2a, 0x1e5a2e], plaster: 0xd8d0b8, roof: 0x6a4a2e, stone: 0x8a9080, bank: [120, 100, 70], water: 0x3a6a5a, wet: 1, weather: 'rain', grass: 0x3a6e2c, flowers: [0xff5a8a, 0xffe04a, 0xffffff], clouds: 1, grade: { exposure: 1.08, contrast: 1.1, sat: 0.98, high: 0xe0f4e8, shadow: 0x10281e, tint: 0.14 } },
+  },
+  chandraratri: {
+    name: 'Chandraratri (moonlit night)', blurb: 'A blue moonlit battlefield lit by lamps, braziers and fireflies.',
+    names: {
+      arterial: 'Moon Road', local: 'Lantern Lane', highway: 'Starlit Highway', railway: 'Night Armoury', metro: 'Shadow Vault',
+      hospital: 'Moonwell Cave', school: 'Night Gurukul', fuel: 'Lamp Shrine', park: 'Firefly Grove', commercial: 'Night Bazaar', industrial: 'Ember Forge',
+      bridge: 'Lantern Bridge', water: 'Moon Lake', stadium: 'Star Colosseum', hill: 'Moon Fortress', worship: 'Silent Sanctuary', ruins: 'Haunted Ruins',
+    },
+    prefixes: ['Chandra', 'Soma', 'Tara', 'Nisha', 'Rajani', 'Shashi', 'Indu', 'Jyotsna', 'Rohini', 'Kaumudi', 'Nakshatra', 'Dhruva', 'Swati', 'Chitra', 'Revati', 'Neel', 'Shyama', 'Ratri', 'Deepa', 'Khadyot'],
+    colors: { field: '#3c5a52', field2: '#4a6658', forest: '#1e3a36', bazaar: '#6a5a6a', forge: '#2e2a36', village: '#56566a', colosseum: '#5e5e70', sanctuary: '#4a7070', road: '#6e7484', roadEdge: '#3a3e4c', highway: '#8088a0', water: '#1e3e62', excluded: '#20302e' },
+    sky: { top: 0x070c24, horizon: 0x2a3e6a, fog: 0x1c2a48 },
+    look: { hemi: [0x6a86c8, 0x1a2030, 0.95], sun: [0xa8c4ff, 1.5], sunDir: [-0.4, 0.6, -0.6], fog: [130, 1.0], trees: 'broad', leaf: [0x1e4a3a, 0x2a5a44, 0x1a3e3a], plaster: 0xb0b4c8, roof: 0x4a3a5a, stone: 0x80849a, bank: [90, 100, 110], water: 0x1e3e62, night: 1, stars: 1, moon: 1, weather: 'fireflies', grass: 0x2e5a48, flowers: [0x9ad8ff, 0xd0a0ff], glow: 1.8, grade: { exposure: 1.3, contrast: 1.12, sat: 1.05, high: 0xc8d8ff, shadow: 0x0a1030, tint: 0.16, vignette: 0.34 } },
+  },
+  kurukshetra: {
+    name: 'Kurukshetra (war at dusk)', blurb: 'A scorched plain under a blood-red sunset, drifting embers and war banners.',
+    names: {
+      arterial: 'Chariot Road', local: 'Ash Track', highway: 'Road of Kings', railway: 'War Armoury', metro: 'War Vault',
+      hospital: 'Field Healers’ Cave', school: 'Drona’s Gurukul', fuel: 'Yajna Fire', park: 'Burnt Grove', commercial: 'War Camp Bazaar', industrial: 'Astra Forge',
+      bridge: 'Siege Bridge', water: 'Red River', stadium: 'Chakravyuha Arena', hill: 'Command Hill', worship: 'Truce Sanctuary', ruins: 'Fallen Chariots',
+    },
+    prefixes: ['Kuru', 'Pandu', 'Bhishma', 'Drona', 'Karna', 'Arjuna', 'Bhima', 'Abhimanyu', 'Shikhandi', 'Satyaki', 'Ghatotkacha', 'Dhrishta', 'Virata', 'Drupada', 'Kripa', 'Ashwattha', 'Shalya', 'Jaya', 'Vijaya', 'Rudra'],
+    colors: { field: '#8a7040', field2: '#9a6a3a', forest: '#4a4a2a', bazaar: '#9a5a3a', forge: '#3e2e2a', village: '#7a5a42', colosseum: '#8a5a3e', sanctuary: '#7a8a5a', road: '#a08060', roadEdge: '#5e4430', highway: '#b8946a', water: '#6a3a3a', excluded: '#3a2e26' },
+    sky: { top: 0x3a2a5a, horizon: 0xff7a3a, fog: 0xc8704a },
+    look: { hemi: [0xffb88a, 0x4a2a20, 1.05], sun: [0xff9a5a, 3.0], sunDir: [0.75, 0.22, -0.55], fog: [160, 1.05], trees: 'dry', leaf: [0x6a6a2a, 0x7a5a2a, 0x5a4a22], plaster: 0xd8b48a, roof: 0x8a2e1e, stone: 0xa07a5a, bank: [150, 110, 80], water: 0x6a3a3a, weather: 'embers', grass: 0x8a7a3a, flowers: [0xff4a2a], grade: { exposure: 1.1, contrast: 1.16, sat: 1.12, high: 0xffb070, shadow: 0x2a1030, tint: 0.2, vignette: 0.32 } },
   },
 };
 
@@ -94,6 +156,26 @@ export const FAMILIES = {
   staff: { name: 'Staff', role: 'Balanced reach and combo utility', kind: 'melee', dmg: 11, range: 2.8, rate: 1.7, stam: 8, combo: 3, model: { R: 'staff' }, pose: 'slashR', heavyPose: 'spinSlash', counter: 'Good at everything, best at nothing.' },
   relic: { name: 'Elemental relic', role: 'Ability modifier or power source', kind: 'relic', model: {}, counter: 'Every relic power is telegraphed, has a cooldown and can be resisted with wards.' },
 };
+
+// Light combos chain three different swings (the third is a knockdown finisher); light then heavy is a
+// launcher, as in Quick fight. Poses come from the fighting game's pose library.
+export const CHAINS = {
+  fists: ['jabR', 'frontKick', 'roundhouse'], sword: ['slashR', 'overhead', 'spinSlash'], gada: ['overhead', 'sweep', 'slam'],
+  bhala: ['thrust', 'sweep', 'thrust'], staff: ['slashR', 'sweep', 'spinSlash'], bow: ['bowShot'], chakra: ['cast'],
+};
+export const COMBO_MULT = [1, 1.12, 1.5];
+
+// Each warrior keeps their Quick fight Special (U, cooldown) and Astra (I, needs a full meter, filled by
+// dealing and taking damage) in Rann Bhoomi, whatever weapon they picked up.
+export const SIGNATURES = {
+  dhanurdhar: { special: { name: 'Agni Baan', kind: 'fireArrow', pose: 'bowShot', wind: 0.32, dur: 0.7, cd: 8, dmg: 22, range: 60 }, astra: { name: 'Gandiva Varsha', kind: 'arrowRain', pose: 'skyShot', wind: 0.4, dur: 1.4, dmg: 14, r: 3.2, n: 9, spread: 7 } },
+  vajra: { special: { name: 'Gada Prahar', kind: 'slamWave', pose: 'slam', wind: 0.42, dur: 0.95, cd: 9, dmg: 18, range: 10 }, astra: { name: 'Prithvi Kampan', kind: 'quake', pose: 'ultCharge', wind: 0.7, dur: 1.5, dmg: 38, r: 9.5 } },
+  twinblade: { special: { name: 'Vidyut Kadam', kind: 'dashCut', pose: 'dashSlash', wind: 0.1, dur: 0.55, cd: 7, dmg: 17, range: 12 }, astra: { name: 'Sahasra Dhaar', kind: 'thousandCuts', pose: 'dashSlash', wind: 0.25, dur: 1.4, dmg: 11, r: 12, n: 3 } },
+  suryaveer: { special: { name: 'Surya Chakra', kind: 'sunDisc', pose: 'cast', wind: 0.3, dur: 0.75, cd: 8, dmg: 18, range: 30 }, astra: { name: 'Surya Kiran', kind: 'sunBeam', pose: 'cast', wind: 0.6, dur: 1.5, dmg: 42, r: 34 } },
+  vayurakshak: { special: { name: 'Vayu Chakra', kind: 'cyclone', pose: 'cast', wind: 0.3, dur: 0.7, cd: 9, dmg: 12, range: 26 }, astra: { name: 'Pralay Bavandar', kind: 'tornado', pose: 'ultCharge', wind: 0.45, dur: 2.6, dmg: 7, r: 9 } },
+  chhayaketu: { special: { name: 'Chhaya Gaman', kind: 'shadowStep', pose: 'thrust', wind: 0.28, dur: 0.7, cd: 8, dmg: 20, range: 14 }, astra: { name: 'Maya Pratibimb', kind: 'clones', pose: 'ultCharge', wind: 0.35, dur: 1.5, dmg: 22, r: 14, n: 4 } },
+};
+export const ASTRA_MAX = 100;
 
 // Elemental relic powers: clear telegraph, cooldown and a matching resistance (wards).
 export const ELEMENTS = {

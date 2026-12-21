@@ -4,9 +4,10 @@ import { ROSTER, byId } from './data.js';
 import { FEATURES, THEMES, DEFAULT_BR_OPTIONS, BOTS, RULES_VERSION, LOOT_TABLES, FEATURE } from './br_rules.js';
 import { loadArea, searchPlace } from './br_geo.js';
 import { loadMapLibre, WorldMap, battlefieldOverlay } from './br_worldmap.js';
-import { generateMap, Z, RD } from './br_mapgen.js';
+import { generateMap } from './br_mapgen.js';
 import { BRSim } from './br_sim.js';
 import { BRView } from './br_view.js';
+import { paintField } from './br_world.js';
 import { BRNet, packSnapshot, applySnapshot, interpolate, packInventory, applyInventory, packLoot, applyLoot } from './br_net.js';
 
 const $ = (s) => document.querySelector(s);
@@ -20,8 +21,7 @@ const PRESETS = [
   ['London', 51.5072, -0.1276], ['Paris', 48.8566, 2.3522], ['New York', 40.758, -73.9855], ['Tokyo', 35.6812, 139.7671],
 ];
 const HELP = `<b>Goal:</b> be the last warrior standing. Jump from the vimana, loot weapons, and stay inside the Maya barrier as it closes.<br>
-<b>Keyboard and mouse:</b> WASD move · mouse look (click to lock) · left click / J attack · right click / K heavy · C or L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · F use / pick up · R swap weapon · Q relic power · H heal · M map.<br>
-<b>Touch:</b> left stick moves, drag the right side to look, buttons for the rest.<br>
+<b>Fighting (same as Quick fight):</b> WASD move · J light (press again to chain a 3-hit combo) · K heavy (light then heavy launches) · L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · U your warrior's Special · I Astra when the meter is full.<br><b>Battle royale extras:</b> mouse to look (click to lock), left/right click attack · F use / pick up · R swap weapon · Q relic power · H heal · M map.<br><b>Touch:</b> the Quick fight buttons in the same places, plus Use, Relic, Heal and Swap; drag the right side to look.<br>
 <b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
 <b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
@@ -72,10 +72,10 @@ export class BattleRoyale {
       if (!navigator.geolocation) return this.g.toast('Location is not available on this device');
       navigator.geolocation.getCurrentPosition((p) => this.goTo(p.coords.latitude, p.coords.longitude), () => this.g.toast('Could not get your location'), { timeout: 10000 });
     };
-    $('#brTheme').innerHTML = Object.entries(THEMES).map(([k, t]) => `<option value="${k}">${esc(t.name)}</option>`).join('');
-    $('#brTheme').value = this.opts.theme; $('#brSanct').value = this.opts.sanctuary; $('#brBots').value = String(this.opts.bots);
+    if (!THEMES[this.opts.theme]) this.opts.theme = 'itihasa';
+    this.renderThemes();
+    $('#brSanct').value = this.opts.sanctuary; $('#brBots').value = String(this.opts.bots);
     const S = this.g.save.settings;
-    $('#brTheme').onchange = (e) => { this.opts.theme = S.brTheme = e.target.value; this.g.persist(); this.renderRules(); };
     $('#brSanct').onchange = (e) => { this.opts.sanctuary = S.brSanct = e.target.value; this.g.persist(); };
     $('#brBots').onchange = (e) => { this.opts.bots = S.brBots = +e.target.value; this.g.persist(); };
     $('#brBack').onclick = () => { this.g.audio.play('ui'); if (this.net && this.net.isHost) this.showLobby(); else this.leave(); };
@@ -86,6 +86,26 @@ export class BattleRoyale {
     $('#brLobbyLeave').onclick = () => { this.closeNet(); this.g.overlay('brLobby', false); this.open(); };
     $('#brLobbyGo').onclick = () => { this.g.overlay('brLobby', false); this.open(); };
     $('#brCopy').onclick = () => { navigator.clipboard?.writeText(this.net?.code || '').then(() => this.g.toast('Code copied'), () => {}); };
+  }
+  // Theme cards: sky gradient over a strip of the theme's ground colours.
+  themeCards(cur, compact) {
+    const hx = (n) => '#' + n.toString(16).padStart(6, '0');
+    const WX = { dust: '🌪️', snow: '❄️', rain: '🌧️', fireflies: '✨', petals: '🌸', embers: '🔥', motes: '🍃' };
+    return Object.entries(THEMES).map(([k, t]) => {
+      const c = t.colors, sky = t.sky;
+      const bg = `linear-gradient(180deg, ${hx(sky.top)} 0%, ${hx(sky.horizon)} 52%, ${c.forest} 53%, ${c.forest} 62%, ${c.field} 63%, ${c.field2} 80%, ${c.water} 81%, ${c.water} 88%, ${c.road} 89%)`;
+      const [nm, sub] = t.name.split(' (');
+      return `<button class="brTheme ${k === cur ? 'on' : ''}" data-theme="${k}" role="radio" aria-checked="${k === cur}" title="${esc(t.blurb || t.name)}" style="background:${bg}"><i>${WX[t.look?.weather] || ''}</i>${esc(nm)}<small>${esc((sub || '').replace(')', ''))}</small></button>`;
+    }).join('');
+  }
+  renderThemes() {
+    $('#brThemes').innerHTML = this.themeCards(this.opts.theme);
+    $('#brThemes').querySelectorAll('.brTheme').forEach((b) => (b.onclick = () => this.setTheme(b.dataset.theme)));
+  }
+  setTheme(k) {
+    if (!THEMES[k]) return;
+    const S = this.g.save.settings; this.opts.theme = S.brTheme = k; this.g.persist(); this.g.audio.play('ui');
+    this.renderThemes(); this.renderRules();
   }
   renderPicks() {
     $('#brPicks').innerHTML = ROSTER.map((f) => `<button data-id="${f.id}" class="${f.id === this.pick ? 'on' : ''}" title="${esc(f.title)}">${esc(f.name)}</button>`).join('');
@@ -142,16 +162,18 @@ export class BattleRoyale {
     const counts = {}; for (const p of map.pois) counts[p.cat] = (counts[p.cat] || 0) + 1;
     const conv = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span><b>${n}×</b> ${esc(T.names[k] || k)}<br><small style="color:var(--dim)">${esc(FEATURE[k]?.real || 'Empty quarters')}</small></span>`).join('');
     const extra = [`<span><b>${map.bridges.length}</b> ${esc(T.names.bridge)}s</span>`, `<span><b>${map.tunnels.length}</b> vault tunnels</span>`, `<span><b>${map.loot.length}</b> loot spots · table ${esc(LOOT_TABLES.version)}</span>`, `<span><b>${map.spawns.length}</b> landing spots</span>`].join('');
-    $('#brGenBody').innerHTML = `${this.wmap ? `<label class="brBlend">Real map <input type="range" id="brBlend" min="0" max="1" step="0.05" value="0.82"> Battlefield</label>` : '<canvas id="brPreview" width="300" height="300" aria-label="Battlefield preview"></canvas>'}
+    const restyle = this.net && !this.net.isHost ? '' : `<div class="brThemeRow" id="brRestyle" aria-label="Restyle the battlefield">${this.themeCards(map.theme, true)}</div>`;
+    $('#brGenBody').innerHTML = `<p class="note" style="margin:4px 0 0"><b style="color:var(--gold)">${esc(T.name)}</b> · ${esc(T.blurb || '')}</p>${restyle}${this.wmap ? `<label class="brBlend">Real map <input type="range" id="brBlend" min="0" max="1" step="0.05" value="0.82"> Battlefield</label>` : '<canvas id="brPreview" width="300" height="300" aria-label="Battlefield preview"></canvas>'}
       <h3 style="font-family:Rajdhani;color:var(--gold);margin:8px 0 2px">Conversion</h3><div class="brConv">${conv}${extra}</div>
       <h3 style="font-family:Rajdhani;color:var(--gold);margin:8px 0 2px">Validation (§10.3)</h3>
       <div class="brChecks">${R.checks.map((c) => `<div class="${c.status}"><b>${c.status}</b><span>${esc(c.label)}<small>${esc(c.detail)}</small></span></div>`).join('')}</div>
       ${ok ? '' : `<p class="note" style="color:#ff8a8a">${esc(R.fatal || 'This area could not be made fair and playable.')} Try another area or regenerate.</p>`}`;
     if (this.wmap) {
-      const cv = document.createElement('canvas'); cv.width = cv.height = map.N; this.drawPreview(cv, map, false);
+      const cv = paintField(map, this.g.quality().detail >= 1 ? 2048 : 1024);
       this.wmap.showBattlefield(battlefieldOverlay(map, this.features, cv, T, FEATURE));
       $('#brBlend').oninput = (e) => this.wmap.setFieldOpacity(+e.target.value);
     } else this.drawPreview($('#brPreview'), map, true);
+    $('#brGenBody').querySelectorAll('#brRestyle .brTheme').forEach((b) => (b.onclick = () => { if (b.dataset.theme === map.theme) return; this.setTheme(b.dataset.theme); this.generate(this.seed, this.features); }));
     const host = this.net?.isHost, client = this.net && !this.net.isHost;
     $('#brGenBtns').innerHTML = client ? '' : `<button class="btn" id="brGArea">Change area</button><button class="btn" id="brGRe">Regenerate</button>${ok ? `<button class="btn main" id="brGStart">${host ? `Start for the room (${this.net.lobby.length})` : 'Start battle'}</button>` : ''}`;
     if (client) return;
@@ -160,17 +182,7 @@ export class BattleRoyale {
     if (ok) $('#brGStart').onclick = () => { this.g.audio.play('uiBig'); host ? this.hostStart() : this.startOffline(); };
   }
   drawPreview(cv, map, dots = true) {
-    const T = THEMES[map.theme].colors, N = map.N, g = cv.getContext('2d'), img = g.createImageData(N, N);
-    const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-    const zc = { [Z.FIELD]: hex(T.field), [Z.FOREST]: hex(T.forest), [Z.BAZAAR]: hex(T.bazaar), [Z.FORGE]: hex(T.forge), [Z.WATER]: hex(T.water), [Z.COLOSSEUM]: hex(T.colosseum), [Z.SANCT]: hex(T.sanctuary), [Z.EXCLUDED]: hex(T.excluded), [Z.VILLAGE]: hex(T.village) };
-    const rc = { [RD.LOCAL]: hex(T.road), [RD.ARTERIAL]: hex(T.road), [RD.HIGHWAY]: hex(T.highway), [RD.BRIDGE]: [200, 190, 170] };
-    for (let i = 0; i < N * N; i++) {
-      let c = map.road[i] ? rc[map.road[i]] : zc[map.zone[i]] || zc[0];
-      const sh = map.zone[i] === Z.WATER ? 1 : 0.8 + Math.min(0.4, Math.max(-0.2, map.h[i] * 0.02));
-      img.data[i * 4] = c[0] * sh; img.data[i * 4 + 1] = c[1] * sh; img.data[i * 4 + 2] = c[2] * sh; img.data[i * 4 + 3] = 255;
-    }
-    const tmp = document.createElement('canvas'); tmp.width = tmp.height = N; tmp.getContext('2d').putImageData(img, 0, 0);
-    g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, cv.width, cv.height);
+    const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(paintField(map, 1024), 0, 0, cv.width, cv.height);
     const s = cv.width / map.W, X = (x) => (x + map.W / 2) * s;
     if (dots) for (const p of map.pois) { g.fillStyle = p.cat === 'stadium' ? '#ff5050' : p.neutral ? '#a0ffb0' : '#ffd98a'; g.beginPath(); g.arc(X(p.x), X(p.z), 2.5, 0, 7); g.fill(); }
     if (dots) { g.strokeStyle = 'rgba(120,200,255,.8)'; g.lineWidth = 1.5; const z0 = map.zones[0]; g.beginPath(); g.arc(X(z0.x), X(z0.z), z0.r * s, 0, 7); g.stroke(); }
@@ -201,7 +213,7 @@ export class BattleRoyale {
     g.show('brHud'); this.touchVis();
     g.audio.setMusic('fight', 'rann'); g.audio.setAmbience('rann'); g.audio.play('gong');
     g.banner('<span style="font-size:.4em;display:block">Rann Bhoomi</span>Jump!', 1800);
-    this.view.hint(isTouch ? 'Tap Jump to leave the vimana' : 'Press Space to leave the vimana · click to aim with the mouse');
+    this.view.hint(isTouch ? 'Tap Jump to leave the vimana' : 'Space: leave the vimana · J/K attack, U Special, I Astra, as in Quick fight');
   }
   touchVis() {
     const t = this.g.save.settings.touch, want = !!this.sim && (t === 'on' || (t === 'auto' && isTouch));
@@ -222,10 +234,10 @@ export class BattleRoyale {
       const act = !this.ended && !$('#brTrade').classList.contains('show') ? view.readLocal(dt) : null;
       if (act && P) {
         const I = P.input; I.block = act.block;
-        for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'heal', 'swap']) if (act[k]) I[k] = true;
+        for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'astra', 'relic', 'heal', 'swap']) if (act[k]) I[k] = true;
         if (P.state === 'plane' && act.use) I.jump = true;
         if (act.use) { const t = view.useTarget(); if (t) this.use(t); }
-        if (this.mode === 'client') { const a = {}; let any = false; for (const k of ['light', 'heavy', 'dodge', 'special', 'heal', 'swap']) if (act[k]) { a[k] = 1; any = true; } if (any) this.net.toHost({ k: 'a', ...a }); }
+        if (this.mode === 'client') { const a = {}; let any = false; for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap']) if (act[k]) { a[k] = 1; any = true; } if (any) this.net.toHost({ k: 'a', ...a }); }
       }
       this.acc += dt; let n = 0;
       while (this.acc >= STEP && n < 4) { sim.step(STEP); this.acc -= STEP; n++; }
@@ -314,7 +326,7 @@ export class BattleRoyale {
         p.netT = now;
       }
       p.yaw = yaw; p.vx = vx; p.vz = vz; p.glide = !!glide; p.aimYaw = ay; p.aimPitch = ap; p.input.aimDist = ad; p.input.mx = mx; p.input.mz = mz; p.input.block = !!b;
-    } else if (m.k === 'a') { for (const k of ['light', 'heavy', 'dodge', 'special', 'heal', 'swap']) if (m[k]) p.input[k] = true; }
+    } else if (m.k === 'a') { for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap']) if (m[k]) p.input[k] = true; }
     else if (m.k === 'pick') sim.pickup(p, m.lid);
     else if (m.k === 'use') sim.interact(p, m.obj, m.i != null ? { i: m.i } : undefined);
   }

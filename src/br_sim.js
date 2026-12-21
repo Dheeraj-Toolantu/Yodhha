@@ -7,7 +7,7 @@
 // responsiveness, send intents (attacks, pickups, interactions) and apply the host's snapshots.
 import { makeRng } from './net.js';
 import { Z, RD } from './br_mapgen.js';
-import { FAMILIES, ELEMENTS, TIER, ITEM, LOOT_TABLES, LOOT_RULES, TRADES, weaponStats, BOTS } from './br_rules.js';
+import { FAMILIES, ELEMENTS, TIER, ITEM, LOOT_TABLES, LOOT_RULES, TRADES, weaponStats, BOTS, CHAINS, COMBO_MULT, SIGNATURES, ASTRA_MAX } from './br_rules.js';
 
 const TAU = Math.PI * 2;
 const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
@@ -86,7 +86,7 @@ export class BRSim {
       weapons: [null, null], cur: 0, shield: null, relic: null, relicCd: 0, armour: null, arrows: 0, arrowsEl: 0,
       herb: 0, vial: 0, tonic: 0, wards: { fire: 0, thunder: 0 }, mudra: 0, ore: 0, cloth: 0, frag: 0, perks: {}, buffs: { heal: 0, swim: 0 },
       kills: 0, dmg: 0, place: 0, reveal: 0, channel: null, combo: 0, comboT: 0, input: blankInput(), lastHitBy: null, swim: false, inForest: false, sanct: false,
-      boss: c.kind === 'boss', glide: false, landed: false, seen: {}, lootSeq: 0,
+      boss: c.kind === 'boss', astra: 0, spCd: 2, downT: 0, glide: false, landed: false, seen: {}, lootSeq: 0,
     };
     if (p.boss) { p.maxHp = p.hp = 420; p.state = 'ground'; p.weapons[0] = this.makeItem('gada_e'); p.armour = this.makeItem('kavach_e'); }
     if (p.kind === 'bot' || p.boss) p.ai = new BotBrain(this, p, c.skill ?? (0.35 + this.rnd() * 0.55));
@@ -227,7 +227,7 @@ export class BRSim {
       I.jump = false; return;
     }
     p.stun = Math.max(0, p.stun - dt); p.iframes = Math.max(0, p.iframes - dt); p.relicCd = Math.max(0, p.relicCd - dt);
-    p.reveal = Math.max(0, p.reveal - dt); p.comboT -= dt; if (p.comboT <= 0) p.combo = 0;
+    p.reveal = Math.max(0, p.reveal - dt); p.spCd = Math.max(0, p.spCd - dt); p.downT = Math.max(0, p.downT - dt); p.comboT -= dt; if (p.comboT <= 0) p.combo = 0;
     for (const k in p.wards) p.wards[k] = Math.max(0, p.wards[k] - dt);
     p.buffs.swim = Math.max(0, p.buffs.swim - dt);
     if (p.buffs.heal > 0) { const h = Math.min(p.buffs.heal, 10 * dt); p.buffs.heal -= h; p.hp = Math.min(p.maxHp, p.hp + h); }
@@ -240,7 +240,8 @@ export class BRSim {
     const swim = map.deep(p.x, p.z); p.swim = swim;
     const sp = swim ? (p.buffs.swim > 0 ? 6.2 : SWIM) : RUN * speedMul;
     if (p.act?.type === 'dodge') { const k = p.act.t < p.act.dur ? 1 : 0; p.vx = p.act.dx * 13 * k; p.vz = p.act.dz * 13 * k; }
-    else if (p.act?.type === 'dash') { p.vx = p.act.dx * 34; p.vz = p.act.dz * 34; }
+    else if (p.act?.type === 'dash' || (p.act?.dash && p.act.t < p.act.dash.t)) { const d = p.act.dash || { dx: p.act.dx, dz: p.act.dz, sp: 34 }; p.vx = d.dx * (d.sp || 34); p.vz = d.dz * (d.sp || 34); }
+    else if (p.act?.lunge && p.act.t < p.act.wind) { p.vx = Math.sin(p.aimYaw) * p.act.lunge; p.vz = Math.cos(p.aimYaw) * p.act.lunge; }
     else { const acc = 1 - Math.exp(-14 * dt); p.vx += (mx * sp - p.vx) * acc; p.vz += (mz * sp - p.vz) * acc; }
     const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
     const zc = map.zoneAt(nx, nz);
@@ -314,10 +315,19 @@ export class BRSim {
     p.parryT = Math.max(0, p.parryT - dt);
     if (A) this.runAction(p, A, dt);
     if (p.channel) this.runChannel(p, dt);
-    if (p.stun > 0 || p.act || swim && !(I.special && p.relic)) { I.light = I.heavy = I.dodge = false; if (swim) { I.heal = false; } }
+    // Special and Astra presses are buffered briefly so they come out when the current move ends.
+    if (I.special) { I.special = false; p.bufSp = this.t + 0.4; }
+    if (I.astra) { I.astra = false; p.bufAs = this.t + 0.9; }
+    // Quick fight style cancels: after a swing connects (or finishes its active part) the next light
+    // continues the chain and heavy turns it into a launcher.
+    const cancel = A && A.type === 'attack' && A.done && !A.finisher && A.t >= A.wind + 0.07 && A.t < A.dur && p.stun <= 0;
+    if (cancel && (I.light || I.heavy) && p.st > 4) { p.act = null; }
+    else if (p.stun > 0 || p.downT > 0 || p.act || swim && !(I.relic && p.relic)) { I.light = I.heavy = I.dodge = I.special = I.astra = false; if (swim) { I.heal = false; } }
     if (I.dodge) { I.dodge = false; if (p.st >= 18 && !p.act) { let dx = I.mx, dz = I.mz; const l = Math.hypot(dx, dz); if (l < 0.1) { dx = -Math.sin(p.yaw); dz = -Math.cos(p.yaw); } else { dx /= l; dz /= l; } p.st -= 18; p.act = { type: 'dodge', t: 0, dur: 0.42, dx, dz, slow: 1 }; p.iframes = 0.32; p.blocking = false; this.cancelChannel(p); this.ev('sfx', { pid: p.id, s: 'dodge' }); } }
     if (I.light || I.heavy) { const heavy = I.heavy; I.light = I.heavy = false; if (!p.act && !p.blocking) this.startAttack(p, heavy); }
-    if (I.special) { I.special = false; this.useRelic(p); }
+    if (p.bufSp > this.t && !p.act && p.stun <= 0 && !(p.downT > 0)) { p.bufSp = 0; this.useSpecial(p); }
+    if (p.bufAs > this.t && !p.act && p.stun <= 0 && !(p.downT > 0)) { p.bufAs = 0; this.useAstra(p); }
+    if (I.relic) { I.relic = false; this.useRelic(p); }
     if (I.heal) { I.heal = false; this.useHeal(p); }
   }
   startAttack(p, heavy) {
@@ -332,14 +342,24 @@ export class BRSim {
     let wind = fam.kind === 'ranged' ? (fam.draw || 0.3) * (heavy ? 1.8 : 1) : period * (fam.guardBreak ? 0.62 : 0.34) * (heavy ? 1.6 : 1);
     const rec = period * (heavy ? 0.95 : 0.6);
     if (fam === FAMILIES.fists || !w) wind *= 0.8;
-    p.combo = p.comboT > 0 ? p.combo + 1 : 1; p.comboT = period + 0.5;
-    p.act = { type: 'attack', heavy, t: 0, wind, dur: wind + rec, fam: w ? ITEM[w.id].fam : 'fists', done: false, slow: fam.kind === 'ranged' ? 0.5 : 0.25, combo: p.combo };
-    this.ev('atk', { pid: p.id, heavy, fam: p.act.fam, wind, dur: p.act.dur });
+    const famId = w ? ITEM[w.id].fam : 'fists', chain = CHAINS[famId] || CHAINS.fists, melee = fam.kind !== 'ranged';
+    const launcher = heavy && melee && p.comboT > 0 && p.lastLight; // light, then heavy
+    p.combo = p.comboT > 0 ? p.combo + 1 : 1; p.comboT = period + 0.55;
+    const step = heavy ? -1 : (p.chainStep = p.comboT > 0 && p.lastLight && p.chainStep < 2 && p.combo > 1 ? p.chainStep + 1 : 0);
+    p.lastLight = !heavy;
+    if (launcher) wind *= 0.85;
+    const finisher = melee && step === 2;
+    const pose = launcher ? 'uppercut' : heavy ? fam.heavyPose || chain[0] : chain[Math.max(0, step) % chain.length];
+    const mult = launcher ? 1.45 : heavy ? 1 : COMBO_MULT[Math.max(0, step)] ?? 1;
+    p.act = { type: 'attack', heavy, t: 0, wind, dur: wind + rec * (finisher ? 1.25 : 1), fam: famId, done: false, slow: fam.kind === 'ranged' ? 0.5 : 0.25, combo: p.combo, pose, mult, finisher, launcher, lunge: melee ? (heavy ? 7 : finisher ? 6 : 4) : 0 };
+    if (launcher || finisher) p.chainStep = -1;
+    this.ev('atk', { pid: p.id, heavy, fam: famId, wind, dur: p.act.dur, pose });
   }
   runAction(p, A, dt) {
     A.t += dt;
     if (A.type === 'attack' && !A.done && A.t >= A.wind) { A.done = true; if (this.authority) this.resolveAttack(p, A); }
     if (A.type === 'relic' && !A.done && A.t >= A.wind) { A.done = true; if (this.authority) this.resolveRelic(p, A); }
+    if ((A.type === 'special' || A.type === 'astra') && this.authority) this.runSignature(p, A, dt);
     if (A.type === 'heal' && A.t >= A.dur) { if (this.authority) { const it = ITEM[A.item]; if (it.kind === 'stam') p.st = p.maxSt; else p.buffs.heal += it.heal; } this.ev('sfx', { pid: p.id, s: 'heal' }); }
     if (A.t >= A.dur) p.act = null;
   }
@@ -347,8 +367,7 @@ export class BRSim {
   resolveAttack(p, A) {
     const s = this.stats(p), w = this.weapon(p), it = w ? ITEM[w.id] : null;
     const fx = Math.sin(p.aimYaw), fz = Math.cos(p.aimYaw);
-    let dmg = s.dmg * (A.heavy ? 1.7 : 1);
-    if (s.combo && A.combo % s.combo === 0) dmg *= 1.3; // combo finisher
+    let dmg = s.dmg * (A.heavy && !A.launcher ? 1.7 : 1) * (A.mult || 1);
     if (s.kind === 'ranged') {
       const fam = A.fam;
       if (fam === 'bow') {
@@ -375,11 +394,11 @@ export class BRSim {
       else inside = d < range + 0.5 && Math.abs(wrap(Math.atan2(dx, dz) - p.aimYaw)) < 1.05;
       if (!inside) continue;
       hits++;
-      this.hit(p, o, dmg, { guardBreak: s.guardBreak && (A.heavy || true), knock: A.heavy ? 6 : 2.5, fam: A.fam, melee: true });
+      this.hit(p, o, dmg, { guardBreak: s.guardBreak && (A.heavy || true), knock: A.launcher || A.finisher ? 8 : A.heavy ? 6 : 2.5, down: A.launcher || A.finisher || (A.heavy && A.fam === 'gada'), fam: A.fam, melee: true, combo: A.combo });
     }
     // gurukul trial dummies
     for (const o of this.map.objectives) if (o.type === 'trial') { const tr = this.objState['trial' + o.id]; if (tr && tr.pid === p.id && this.t < tr.until) for (const d of tr.dummies) if (!d.hit && Math.hypot(d.x - cx, d.z - cz) < range + 1) { d.hit = true; this.ev('spark', { x: d.x, z: d.z, y: this.map.ground(d.x, d.z) + 1.4, c: 0xffe0a0 }); } }
-    if (it?.id === 'sword_l' && A.combo % 3 === 0) this.shoot(p, { type: 'crescent', dmg: 14, vx: fx * 40, vy: 0, vz: fz * 40, range: 22, grav: 0, pierce: 3 });
+    if (it?.id === 'sword_l' && A.finisher) this.shoot(p, { type: 'crescent', dmg: 14, vx: fx * 40, vy: 0, vz: fz * 40, range: 22, grav: 0, pierce: 3 });
     if (it?.id === 'gada_l' && A.heavy) this.shock(p, cx, cz, 6, 16);
     if (it?.id === 'bhala_l' && A.heavy) { p.vx += fx * 18; p.vz += fz * 18; }
     if (area) this.ev('quake', { x: cx, z: cz, r: area, pid: p.id });
@@ -419,10 +438,11 @@ export class BRSim {
     if (!def.alive || dmg <= 0) return;
     if (type === 'phys') { const a = (def.armour ? ITEM[def.armour.id].armour : 0) + (def.perks.armour ? 0.08 : 0); dmg *= 1 - a; }
     if ((type === 'fire' && def.wards.fire > 0) || (type === 'thunder' && def.wards.thunder > 0)) dmg *= 0.5;
-    def.hp -= dmg; if (att) { att.dmg += dmg; def.lastHitBy = att.id; }
+    def.hp -= dmg; if (att) { att.dmg += dmg; def.lastHitBy = att.id; if (att !== def) att.astra = Math.min(ASTRA_MAX, att.astra + dmg * 1.25); }
+    if (type !== 'zone' && type !== 'drown') def.astra = Math.min(ASTRA_MAX, def.astra + dmg * 0.55);
     if (def.act?.type === 'heal') { def.act = null; }
     this.cancelChannel(def);
-    if (type !== 'zone' && type !== 'drown') { if (!def.blocking) def.stun = Math.max(def.stun, o.down ? 0.7 : 0.18); this.ev('hit', { pid: def.id, by: att?.id, dmg: Math.round(dmg), x: def.x, y: def.y, z: def.z, el: type, fam: o.fam }); }
+    if (type !== 'zone' && type !== 'drown') { if (!def.blocking) { def.stun = Math.max(def.stun, o.down ? 0.9 : o.heavyHit ? 0.4 : 0.2); if (o.down && !def.boss) { def.downT = 1.05; def.act = null; } else if (o.down && def.boss) def.stun = 0.45; } this.ev('hit', { pid: def.id, by: att?.id, dmg: Math.round(dmg), x: def.x, y: def.y, z: def.z, el: type, fam: o.fam, down: !!o.down, big: !!(o.down || o.big), combo: o.combo || 0 }); }
     if (def.hp <= 0) this.kill(def, att || this.players.find((q) => q.id === def.lastHitBy), type);
   }
   kill(p, killer, how) {
@@ -470,7 +490,7 @@ export class BRSim {
           const dx = o.x - pr.x, dz = o.z - pr.z, dy = o.y + 1.1 - pr.y;
           if (dx * dx + dz * dz < 0.55 && Math.abs(dy) < 1.2) {
             pr.hitSet.add(o.id);
-            const r = this.hit(owner, o, pr.dmg, { proj: true, el: pr.el, knock: 2, fam: pr.type });
+            const r = this.hit(owner, o, pr.dmg, { proj: true, el: pr.el, knock: pr.down ? 6 : 2, down: !!pr.down, big: !!pr.down, fam: pr.type });
             if (r === 'reflect') { pr.owner = o.id; pr.vx *= -1; pr.vz *= -1; pr.dist = 0; pr.hitSet.clear(); continue; }
             if (pr.el === 'fire' && r === 'hit') o.burn = { t: 3, by: owner?.id };
             if (pr.pierce > 0) { pr.pierce--; continue; }
@@ -486,6 +506,77 @@ export class BRSim {
   }
 
   // ---------------------------------------------------------------- relics (telegraphed, cooldowns)
+  // ---------------------------------------------------------------- warrior Special (U) and Astra (I)
+  sig(p) { return SIGNATURES[p.defId] || SIGNATURES.suryaveer; }
+  useSpecial(p) {
+    const S = this.sig(p).special;
+    if (p.act || p.stun > 0 || p.downT > 0 || p.swim) return;
+    if (p.spCd > 0) { this.ev('msg', { pid: p.id, msg: `${S.name} ready in ${Math.ceil(p.spCd)} s`, quiet: true }); return; }
+    if (p.sanct) { this.ev('msg', { pid: p.id, msg: 'Sanctuary: no fighting here', quiet: true }); return; }
+    p.spCd = S.cd; this.cancelChannel(p); p.blocking = false;
+    p.act = { type: 'special', kind: S.kind, pose: S.pose, t: 0, wind: S.wind, dur: S.dur, done: false, slow: 0.2, root: S.kind !== 'dashCut', hitSet: new Set() };
+    if (S.kind === 'dashCut' || S.kind === 'shadowStep') p.iframes = Math.max(p.iframes, S.wind + 0.3);
+    this.ev('special', { pid: p.id, name: S.name, kind: S.kind, x: p.x, z: p.z, yaw: p.aimYaw, tele: S.wind });
+  }
+  useAstra(p) {
+    const S = this.sig(p).astra;
+    if (p.act || p.stun > 0 || p.downT > 0 || p.swim) return;
+    if (p.astra < ASTRA_MAX) { this.ev('msg', { pid: p.id, msg: `Astra charging: ${Math.floor(p.astra)}%`, quiet: true }); return; }
+    if (p.sanct) { this.ev('msg', { pid: p.id, msg: 'Sanctuary: no fighting here', quiet: true }); return; }
+    p.astra = 0; this.cancelChannel(p); p.blocking = false; p.iframes = Math.max(p.iframes, S.wind + 0.2);
+    const tgt = this.astraTarget(p, S);
+    p.act = { type: 'astra', kind: S.kind, pose: S.pose, t: 0, wind: S.wind, dur: S.dur, done: false, slow: 0, root: true, tx: tgt.x, tz: tgt.z, tick: 0, n: 0 };
+    this.ev('astra', { pid: p.id, name: S.name, kind: S.kind, x: tgt.x, z: tgt.z, tele: S.wind, r: S.r });
+  }
+  astraTarget(p, S) {
+    let best = null, bd = (S.r || 12) + 14;
+    for (const o of this.players) { if (o === p || !o.alive || o.state !== 'ground') continue; const d = Math.hypot(o.x - p.x, o.z - p.z); if (d < bd && Math.abs(wrap(Math.atan2(o.x - p.x, o.z - p.z) - p.aimYaw)) < 1.2) { bd = d; best = o; } }
+    if (best) return { x: best.x, z: best.z, foe: best };
+    const d = Math.min(18, p.input.aimDist || 14); return { x: p.x + Math.sin(p.aimYaw) * d, z: p.z + Math.cos(p.aimYaw) * d };
+  }
+  foesNear(p, x, z, r) { return this.players.filter((o) => o !== p && o.alive && o.state === 'ground' && Math.hypot(o.x - x, o.z - z) < r); }
+  runSignature(p, A, dt) {
+    const fx = Math.sin(p.aimYaw), fz = Math.cos(p.aimYaw);
+    if (A.type === 'special') {
+      const S = this.sig(p).special;
+      if (A.kind === 'dashCut') { // a lightning dash that cuts everyone on the way
+        if (!A.dash && A.t >= A.wind) A.dash = { dx: fx, dz: fz, sp: S.range / 0.28, t: A.wind + 0.28 };
+        if (A.dash && A.t < A.dash.t) for (const o of this.foesNear(p, p.x, p.z, 1.9)) if (!A.hitSet.has(o.id)) { A.hitSet.add(o.id); this.hit(p, o, S.dmg, { knock: 4, melee: true, big: true }); }
+        return;
+      }
+      if (A.done || A.t < A.wind) return; A.done = true;
+      if (A.kind === 'fireArrow') this.shoot(p, { type: 'fireArrow', dmg: S.dmg, el: 'fire', vx: fx * 52, vy: Math.sin(p.aimPitch) * 52 + 1, vz: fz * 52, range: S.range, grav: 4, down: true });
+      else if (A.kind === 'sunDisc') this.shoot(p, { type: 'chakra', dmg: S.dmg, el: 'fire', vx: fx * 34, vy: 0, vz: fz * 34, range: S.range, returns: true, grav: 0, pierce: 2 });
+      else if (A.kind === 'cyclone') this.shoot(p, { type: 'cyclone', dmg: S.dmg, vx: fx * 16, vy: 0, vz: fz * 16, range: S.range, grav: 0, pierce: 4, down: true });
+      else if (A.kind === 'slamWave') { for (let i = 0; i < 4; i++) this.marks.push({ kind: 'quake', x: p.x + fx * (2 + i * 2.6), z: p.z + fz * (2 + i * 2.6), t: i * 0.09, r: 2.6, dmg: S.dmg, by: p.id, down: true, knock: 6 }); }
+      else if (A.kind === 'shadowStep') { // vanish, reappear behind the nearest foe ahead and stab
+        const t = this.astraTarget(p, { r: S.range - 14 + 0.1 });
+        const foe = t.foe && Math.hypot(t.foe.x - p.x, t.foe.z - p.z) < S.range ? t.foe : null;
+        const from = { x: p.x, z: p.z };
+        if (foe) { const bx = foe.x + Math.sin(foe.yaw) * -1.4, bz = foe.z + Math.cos(foe.yaw) * -1.4; if (!this.solidAt(bx, bz)) { p.x = bx; p.z = bz; } p.yaw = p.aimYaw = Math.atan2(foe.x - p.x, foe.z - p.z); this.hit(p, foe, S.dmg, { knock: 5, down: true, melee: true, unblockable: true }); }
+        else { const nx = p.x + fx * 7, nz = p.z + fz * 7; if (!this.solidAt(nx, nz) && this.map.zoneAt(nx, nz) !== Z.WATER) { p.x = nx; p.z = nz; } }
+        this.ev('blink', { pid: p.id, x0: from.x, z0: from.z, x: p.x, z: p.z });
+      }
+      return;
+    }
+    // Astra
+    const S = this.sig(p).astra;
+    if (A.t < A.wind) return;
+    if (A.kind === 'arrowRain') { if (!A.done) { A.done = true; for (let i = 0; i < S.n; i++) { const a = this.rnd() * TAU, r = i ? this.rnd() * S.spread : 0; this.marks.push({ kind: 'rain', x: A.tx + Math.cos(a) * r, z: A.tz + Math.sin(a) * r, t: 0.25 + i * 0.1, r: S.r, dmg: S.dmg, by: p.id, el: 'fire', down: i % 3 === 0, knock: 2 }); } } return; }
+    if (A.kind === 'quake') { if (!A.done) { A.done = true; this.marks.push({ kind: 'quake', x: p.x, z: p.z, t: 0, r: S.r, dmg: S.dmg, by: p.id, down: true, knock: 10, big: true }); this.marks.push({ kind: 'quake', x: p.x, z: p.z, t: 0.35, r: S.r * 1.3, dmg: S.dmg * 0.35, by: p.id, down: false, knock: 5 }); } return; }
+    if (A.kind === 'sunBeam') { if (!A.done) { A.done = true; const L = S.r; for (const o of this.players) { if (o === p || !o.alive || o.state !== 'ground') continue; const dx = o.x - p.x, dz = o.z - p.z, along = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx); if (along > 0 && along < L && side < 2.4) this.hit(p, o, S.dmg, { el: 'fire', knock: 8, down: true, unblockable: true, big: true }); } this.ev('beam', { pid: p.id, x: p.x, z: p.z, dx: fx, dz: fz, len: L }); } return; }
+    if (A.kind === 'tornado') { A.tick -= dt; if (A.tick <= 0 && A.t < A.dur - 0.2) { A.tick = 0.3; this.marks.push({ kind: 'storm', x: p.x, z: p.z, t: 0, r: S.r, dmg: S.dmg, by: p.id, pull: 5, knock: 0, down: false }); } return; }
+    if (A.kind === 'thousandCuts' || A.kind === 'clones') { // blink to each foe in turn
+      A.tick -= dt; if (A.tick > 0 || A.n >= S.n) return; A.tick = A.kind === 'clones' ? 0.22 : 0.3;
+      const foes = this.foesNear(p, p.x, p.z, S.r).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      const foe = foes[A.n % Math.max(1, foes.length)]; A.n++;
+      if (!foe) return;
+      const from = { x: p.x, z: p.z }, a = this.rnd() * TAU;
+      if (A.kind === 'thousandCuts') { const bx = foe.x + Math.cos(a) * 1.3, bz = foe.z + Math.sin(a) * 1.3; if (!this.solidAt(bx, bz)) { p.x = bx; p.z = bz; } p.yaw = p.aimYaw = Math.atan2(foe.x - p.x, foe.z - p.z); }
+      for (let k = 0; k < (A.kind === 'thousandCuts' ? 2 : 1); k++) this.hit(p, foe, S.dmg, { knock: 3, down: A.n >= S.n, unblockable: true, melee: true, big: true });
+      this.ev('blink', { pid: p.id, x0: from.x, z0: from.z, x: A.kind === 'clones' ? foe.x + Math.cos(a) * 1.3 : p.x, z: A.kind === 'clones' ? foe.z + Math.sin(a) * 1.3 : p.z, clone: A.kind === 'clones' });
+    }
+  }
   useRelic(p) {
     if (!p.relic || p.relicCd > 0 || p.act || p.stun > 0) { if (p.relic && p.relicCd > 0) this.ev('msg', { pid: p.id, msg: `${ELEMENTS[ITEM[p.relic.id].el].power} ready in ${Math.ceil(p.relicCd)} s`, quiet: true }); return; }
     const it = ITEM[p.relic.id], E = ELEMENTS[it.el];
@@ -509,7 +600,16 @@ export class BRSim {
     }
   }
   stepMarks(dt) {
-    this.marks = this.marks.filter((m) => { m.t -= dt; if (m.t > 0) return true; const by = this.players.find((q) => q.id === m.by); for (const o of this.players) if (o !== by && o.alive && Math.hypot(o.x - m.x, o.z - m.z) < m.r) this.hit(by, o, m.dmg, { el: 'thunder', unblockable: true, knock: 3, down: true }); this.ev('bolt', { x: m.x, z: m.z, r: m.r }); return false; });
+    this.marks = this.marks.filter((m) => {
+      m.t -= dt; if (m.t > 0) return true;
+      const by = this.players.find((q) => q.id === m.by), kind = m.kind || 'bolt';
+      for (const o of this.players) if (o !== by && o.alive && o.state === 'ground' && Math.hypot(o.x - m.x, o.z - m.z) < m.r) {
+        if (m.pull) { const dx = m.x - o.x, dz = m.z - o.z, l = Math.hypot(dx, dz) || 1; o.vx += dx / l * m.pull; o.vz += dz / l * m.pull; }
+        this.hit(by, o, m.dmg, { el: m.el || (kind === 'bolt' ? 'thunder' : 'phys'), unblockable: kind !== 'quake' || m.big, knock: m.knock ?? 3, down: m.down ?? kind === 'bolt', big: true });
+      }
+      if (kind === 'bolt') this.ev('bolt', { x: m.x, z: m.z, r: m.r }); else this.ev('mark', { kind, x: m.x, z: m.z, r: m.r, big: m.big, pid: m.by });
+      return false;
+    });
   }
   useHeal(p) {
     if (p.act || p.stun > 0) return;
@@ -598,7 +698,7 @@ export class BRSim {
   }
 }
 function upgradeOf(it) { const order = ['common', 'rare', 'epic']; const i = order.indexOf(it.tier); if (i < 0 || i >= 2) return null; return Object.values(ITEM).find((x) => x.fam === it.fam && x.tier === order[i + 1] && !x.unique) || null; }
-export function blankInput() { return { mx: 0, mz: 0, aimDist: 18, light: false, heavy: false, block: false, dodge: false, jump: false, special: false, heal: false, swap: false }; }
+export function blankInput() { return { mx: 0, mz: 0, aimDist: 18, light: false, heavy: false, block: false, dodge: false, jump: false, special: false, astra: false, relic: false, heal: false, swap: false }; }
 
 // ---------------------------------------------------------------- CPU warriors
 class BotBrain {
@@ -639,7 +739,12 @@ class BotBrain {
       this.combat(foe, fd, st);
     } else { I.block = false; }
     if (this.goal?.lid && Math.hypot(this.goal.x - p.x, this.goal.z - p.z) < 2.4) { s.pickup(p, this.goal.lid); this.goal = null; }
-    if (p.relic && foe && fd < 10 && p.relicCd <= 0 && s.rnd() < 0.3 * this.skill) { p.aimYaw = Math.atan2(foe.x - p.x, foe.z - p.z); I.aimDist = fd; I.special = true; }
+    if (p.relic && foe && fd < 10 && p.relicCd <= 0 && s.rnd() < 0.3 * this.skill) { p.aimYaw = Math.atan2(foe.x - p.x, foe.z - p.z); I.aimDist = fd; I.relic = true; }
+    if (foe && !p.act && !foe.sanct) { // signature moves
+      const sg = s.sig(p);
+      if (p.astra >= 100 && fd < (sg.astra.r || 10) * 0.8 && s.rnd() < 0.5) { p.aimYaw = Math.atan2(foe.x - p.x, foe.z - p.z); I.astra = true; }
+      else if (p.spCd <= 0 && fd < sg.special.range * 0.7 && fd > 1.5 && s.rnd() < 0.12 + this.skill * 0.18) { p.aimYaw = Math.atan2(foe.x - p.x, foe.z - p.z); I.special = true; }
+    }
     const other = p.weapons[1 - p.cur]; if (other && (!armed || (foe && (st.kind === 'ranged') !== (fd > 8) && FAMILIES[ITEM[other.id].fam].kind !== st.kind)) && this.s.t > (this.swapT || 0)) { I.swap = true; this.swapT = this.s.t + 2; }
     this.move(dt);
   }
@@ -673,10 +778,10 @@ class BotBrain {
     this.goal = { x: foe.x - Math.sin(aim) * want + Math.cos(aim) * this.strafe * 3, z: foe.z - Math.cos(aim) * want - Math.sin(aim) * this.strafe * 3, why: 'fight' };
     if (s.rnd() < 0.05) this.strafe *= -1;
     // defend
-    const threat = foe.act?.type === 'attack' && d < (s.stats(foe).range || 3) + 1.5;
+    const threat = (foe.act?.type === 'attack' && d < (s.stats(foe).range || 3) + 1.5) || ((foe.act?.type === 'special' || foe.act?.type === 'astra') && d < 12);
     I.block = false;
     if (threat && s.rnd() < this.skill * (p.shield ? 0.85 : 0.4)) I.block = true;
-    else if (threat && foe.act.heavy && s.rnd() < this.skill * 0.5) I.dodge = true;
+    else if (threat && (foe.act.heavy || foe.act.type !== 'attack') && s.rnd() < this.skill * 0.5) I.dodge = true;
     // attack
     if (!I.block && !p.act && p.st > 15) {
       if (st.kind === 'ranged') { if (d < st.range * 0.9 && s.rnd() < 0.35 + this.skill * 0.4) { if (st.ammo && p.arrows + p.arrowsEl <= 0) I.swap = true; else { I.light = s.rnd() > 0.25; I.heavy = !I.light; } } }

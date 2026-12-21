@@ -9,7 +9,7 @@ const PREFIX = 'yoddha2-br-';
 const MAX_PEERS = 7;
 const CHUNK = 48000;
 const VIS_EVENTS = new Set(['hit', 'block', 'parry', 'guardBreak', 'dodged', 'atk', 'shoot', 'impact', 'quake', 'relic', 'bolt', 'flame', 'tide', 'healStart', 'sfx', 'jump', 'land', 'pick', 'msg', 'swap', 'zone', 'tunnel', 'forged', 'lore', 'tradeMenu', 'kill', 'win', 'lootAdd', 'lootDel']);
-const LOCAL_EVENTS = new Set(['atk', 'healStart', 'jump', 'sfx', 'swap', 'land']);
+const LOCAL_EVENTS = new Set(['atk', 'healStart', 'jump', 'sfx', 'swap', 'land', 'special', 'astra']);
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 
 function iceOptions() {
@@ -98,8 +98,8 @@ export class BRNet {
 // Public state of every warrior, the barrier, projectiles, the kill feed and recent events.
 export function packSnapshot(sim, events) {
   const P = sim.players.map((p) => [p.id, r1(p.x), r2(p.y), r1(p.z), r2(p.yaw), r1(p.vx), r1(p.vz), Math.ceil(p.hp), Math.round(p.st), p.state, p.alive ? 1 : 0,
-    p.act ? [p.act.type, r2(p.act.t), r2(p.act.wind || 0), r2(p.act.dur), p.act.heavy ? 1 : 0, p.act.fam || p.act.el || ''] : 0,
-    p.blocking ? 1 : 0, r2(p.stun), p.swim ? 1 : 0, p.glide ? 1 : 0, p.kills, p.place, p.cur, p.weapons.map((w) => w?.id || 0), p.shield?.id || 0, p.maxHp, p.channel ? [p.channel.type, r2(p.channel.t), p.channel.dur] : 0]);
+    p.act ? [p.act.type, r2(p.act.t), r2(p.act.wind || 0), r2(p.act.dur), p.act.heavy ? 1 : 0, p.act.fam || p.act.el || p.act.kind || '', p.act.pose || ''] : 0,
+    p.blocking ? 1 : 0, r2(p.stun), p.swim ? 1 : 0, p.glide ? 1 : 0, p.kills, p.place, p.cur, p.weapons.map((w) => w?.id || 0), p.shield?.id || 0, p.maxHp, p.channel ? [p.channel.type, r2(p.channel.t), p.channel.dur] : 0, r2(p.downT || 0)]);
   const pr = sim.proj.map((q) => [q.id, q.type, r1(q.x), r2(q.y), r1(q.z), r1(q.vx), r1(q.vy), r1(q.vz), q.el || 0]);
   const Zn = sim.zone;
   return { k: 's', t: r2(sim.t), ph: sim.phase, ft: r2(sim.flight.t), z: [r1(Zn.x), r1(Zn.z), r1(Zn.r), Zn.stage, Zn.phase, r1(Zn.t), Zn.dps], P, pr, ev: events.filter((e) => VIS_EVENTS.has(e.type)), feed: sim.feed, over: sim.over ? 1 : 0 };
@@ -114,7 +114,8 @@ export function applySnapshot(sim, s, localId, onEvent) {
     if (!local) {
       p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.yaw = a[4]; p.vx = a[5]; p.vz = a[6]; p.state = a[9];
       if (Math.hypot(p.x - a[1], p.z - a[3]) > 20 || !p.seenSnap) { p.x = a[1]; p.y = a[2]; p.z = a[3]; p.seenSnap = true; }
-      const A = a[11]; p.act = A ? { type: A[0], t: A[1], wind: A[2], dur: A[3], heavy: !!A[4], fam: A[5], el: A[5] } : null;
+      const A = a[11]; p.act = A ? { type: A[0], t: A[1], wind: A[2], dur: A[3], heavy: !!A[4], fam: A[5], el: A[5], kind: A[5], pose: A[6] || undefined } : null;
+      p.downT = a[23] || 0;
       p.blocking = !!a[12]; p.stun = a[13]; p.swim = !!a[14]; p.glide = !!a[15]; p.cur = a[18];
       p.weapons = a[19].map((id) => (id ? { id } : null)); p.shield = a[20] ? { id: a[20] } : null;
       p.channel = a[22] ? { type: a[22][0], t: a[22][1], dur: a[22][2] } : null;
@@ -144,12 +145,12 @@ export function interpolate(sim, localId, dt) {
 }
 // Private inventory of one player (only sent to that player).
 export function packInventory(p) {
-  return { k: 'me', w: p.weapons, cur: p.cur, sh: p.shield, re: p.relic, rc: p.relicCd, ar: p.armour, a: p.arrows, ae: p.arrowsEl, herb: p.herb, vial: p.vial, tonic: p.tonic, wards: p.wards, mudra: p.mudra, ore: p.ore, cloth: p.cloth, frag: p.frag, perks: p.perks, reveal: p.reveal, maxSt: p.maxSt, hp: p.hp, buffs: p.buffs };
+  return { k: 'me', w: p.weapons, cur: p.cur, sh: p.shield, re: p.relic, rc: p.relicCd, ar: p.armour, a: p.arrows, ae: p.arrowsEl, herb: p.herb, vial: p.vial, tonic: p.tonic, wards: p.wards, mudra: p.mudra, ore: p.ore, cloth: p.cloth, frag: p.frag, perks: p.perks, reveal: p.reveal, maxSt: p.maxSt, hp: p.hp, buffs: p.buffs, astra: Math.floor(p.astra), spCd: Math.round(p.spCd * 10) / 10 };
 }
 export function applyInventory(p, m) {
   const keep = p.cur;
   p.weapons = m.w; p.cur = m.cur ?? keep; p.shield = m.sh; p.relic = m.re; p.relicCd = m.rc; p.armour = m.ar; p.arrows = m.a; p.arrowsEl = m.ae;
-  p.herb = m.herb; p.vial = m.vial; p.tonic = m.tonic; p.wards = m.wards; p.mudra = m.mudra; p.ore = m.ore; p.cloth = m.cloth; p.frag = m.frag; p.perks = m.perks; p.reveal = m.reveal; p.maxSt = m.maxSt; p.buffs = m.buffs;
+  p.herb = m.herb; p.vial = m.vial; p.tonic = m.tonic; p.wards = m.wards; p.mudra = m.mudra; p.ore = m.ore; p.cloth = m.cloth; p.frag = m.frag; p.perks = m.perks; p.reveal = m.reveal; p.maxSt = m.maxSt; p.buffs = m.buffs; p.astra = m.astra ?? p.astra; if (m.spCd != null && Math.abs(m.spCd - p.spCd) > 0.6) p.spCd = m.spCd;
 }
 export function packLoot(sim) { return { list: [...sim.loot.values()].map((l) => [l.lid, l.item.id, l.item.qty || 1, r1(l.x), r1(l.z), r2(l.y), l.item.dur ?? -1, l.item.charges ?? -1]) }; }
 export function applyLoot(sim, m) {

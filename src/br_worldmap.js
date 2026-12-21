@@ -25,7 +25,7 @@ export function loadMapLibre() {
   const cdn = `https://cdn.jsdelivr.net/npm/maplibre-gl@${VER}/dist/`;
   return (libP ||= (async () => {
     // bundled copy first (Android app), then the CDN
-    loadTag('link', { rel: 'stylesheet', href: './vendor/maplibre/maplibre-gl.css' }).catch(() => loadTag('link', { rel: 'stylesheet', href: cdn + 'maplibre-gl.css' }));
+    loadTag('link', { rel: 'stylesheet', href: './vendor/maplibre/maplibre-gl.css' }).catch(() => loadTag('link', { rel: 'stylesheet', href: cdn + 'maplibre-gl.css' })).catch(() => {});
     await loadTag('script', { src: './vendor/maplibre/maplibre-gl.js' }).catch(() => loadTag('script', { src: cdn + 'maplibre-gl.js' }));
     if (!window.maplibregl) throw new Error('map library missing');
     return window.maplibregl;
@@ -114,12 +114,12 @@ export class WorldMap {
   showBattlefield(bf) { this.bf = bf; this.locked = true; this.drawBattlefield(bf); }
   drawBattlefield(bf) {
     const m = this.map, q = squareCorners(bf.center, this.sizeM);
-    const url = bf.canvas.toDataURL('image/png');
+    const url = bf.canvas.toDataURL('image/jpeg', 0.9);
     if (m.getSource('brField')) { m.getSource('brField').updateImage({ url, coordinates: q }); }
     else if (m.isStyleLoaded()) {
       m.addSource('brField', { type: 'image', url, coordinates: q });
       const before = m.getLayer('brMask') ? 'brMask' : undefined;
-      m.addLayer({ id: 'brField', type: 'raster', source: 'brField', paint: { 'raster-opacity': bf.opacity ?? 0.82, 'raster-fade-duration': 0, 'raster-resampling': 'nearest' } }, before);
+      m.addLayer({ id: 'brField', type: 'raster', source: 'brField', paint: { 'raster-opacity': bf.opacity ?? 0.82, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before);
     }
     if (m.getSource('brZone')) m.getSource('brZone').setData(bf.zone);
     else if (m.isStyleLoaded()) { m.addSource('brZone', { type: 'geojson', data: bf.zone }); m.addLayer({ id: 'brZone', type: 'line', source: 'brZone', paint: { 'line-color': '#5ab8ff', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } }); }

@@ -68,7 +68,7 @@ How it works: both phones run the same fixed-step simulation in lockstep. Each p
 
 Menu → **Rann Bhoomi**. Up to 24 warriors (you, friends and CPU warriors) jump from a flying vimana onto a battlefield built from a real place, loot weapons and fight until one is left, while the Maya barrier closes in.
 
-1. **Pick the area.** The world map is the same one the AR kite battle game uses: MapLibre GL with free OpenStreetMap vector tiles from OpenFreeMap in the game palette, 3D buildings and a tilted view with sky haze, falling back to the standard OSM tiles. Move it so the gold square covers the 5 km × 5 km area you want, or search for a place, use your location or pick a famous city. Choose your warrior, the world theme (*Itihasa*, epic India, or *Mistvale*, high fantasy), how places of worship are handled and how many CPU warriors join.
+1. **Pick the area.** The world map is the same one the AR kite battle game uses: MapLibre GL with free OpenStreetMap vector tiles from OpenFreeMap in the game palette, 3D buildings and a tilted view with sky haze, falling back to the standard OSM tiles. Move it so the gold square covers the 5 km × 5 km area you want, or search for a place, use your location or pick a famous city. Choose your warrior, the battlefield theme, how places of worship are handled and how many CPU warriors join.
 2. **Smart battle conversion, on the same map.** The battlefield is built from the map features already loaded for that square (roads, railways, stations, hospitals, schools, fuel stations, parks, shops, industry, bridges, water, stadiums, hills and places of worship); if the map shows too little, or only the fallback tiles loaded, the game asks the OpenStreetMap Overpass API instead. Each feature becomes a fantasy place. The converted battlefield is then laid over that same map, which tilts to 3D with a pin and fantasy name for every place and the first barrier ring; a slider blends between the real map and the battlefield. A 5 km square becomes a 2 km battlefield. If the map servers can't be reached, it builds a fictional land for that spot and says so.
 3. **Validation report.** Before the match you see what each feature became and the result of every check. A map that fails is repaired, regenerated (up to 2 more tries) or rejected.
 
@@ -97,7 +97,21 @@ Real names are never shown; every place gets a fictional name. Every feature can
 
 **Weapons:** sword, gada (breaks guards, hits an area), dhal shield (bigger parry window), bhala spear (longest reach, weaker indoors), bow (needs arrows), chakra (returning disc), staff, and elemental relics: fire (Flame Ring), water (Healing Tide), wind (Gale Step), thunder (Vajra Strike, telegraphed). Rarities: common, rare, epic, legendary (unique named weapons with one signature effect each) and mythic (limited charges, only from the Colosseum Guardian). Better loot comes from riskier places and objectives, not from richer real-world areas. Duplicates become crafting fragments. Loot tables are versioned and rolled only by the match authority.
 
-**Controls:** WASD move · mouse look (click to lock) · left click or J attack · right click or K heavy · C or L block (just before a hit: parry) · Shift dodge · Space jump / leave the vimana · F use or pick up · R swap weapon · Q relic · H heal · M map · Esc menu. Touch: stick, drag right side to look, buttons.
+**Themes:** each theme renames every place and changes the whole look of the battlefield: sky, light, colour grade, ground, trees, grass and flowers, water and weather. Pick one on a theme card before you generate, or restyle the same battlefield from the report.
+
+| Theme | Look |
+|---|---|
+| Itihasa (epic India) | Golden afternoon, temples, banyans, marigold fields, drifting petals |
+| Mistvale (high fantasy) | Cool misty vale, stone keeps, pine woods, light motes |
+| Marubhumi (desert kingdom) | Dunes, sandstone forts, date palms, dust storms |
+| Himagiri (snow peaks) | Snowfields, snow-capped pines, frozen lakes, snowfall |
+| Varsha (monsoon jungle) | Lush rain-soaked jungle, swollen rivers, rain |
+| Chandraratri (moonlit night) | Stars and moon, glowing lamps and braziers, fireflies |
+| Kurukshetra (war at dusk) | Blood-red sunset over a scorched plain, embers |
+
+**Fighting** works like Quick fight, with the same keys and touch buttons. Lights chain into a three-hit combo (the finisher knocks down), a heavy right after a light is a launcher, and swings lunge toward the target. Each warrior has a Special on a cooldown (U) and an Astra (I) that charges as you deal and take damage: Agni Baan and Gandiva Varsha, Gada Prahar and Prithvi Kampan, Vidyut Kadam and Sahasra Dhaar, Surya Chakra and Surya Kiran, Vayu Chakra and Pralay Bavandar, Chhaya Gaman and Maya Pratibimb. A Special or Astra pressed during a move comes out when the move ends.
+
+**Controls:** WASD move · mouse look (click to lock) · J or left click light · K or right click heavy · L or C block (just before a hit: parry) · Shift dodge · Space jump / leave the vimana · U Special · I Astra · F use or pick up · R swap weapon · Q relic · H heal · M map · Esc menu. Touch: the Quick fight buttons (Light, Heavy, Block, Jump, Dodge, Special, Astra) plus Use, Relic, Heal and Swap.
 
 **With friends:** *Host a room* gives a code; friends tap *Join with code*. The host picks the area and starts; everyone builds the same battlefield on their own device. The host's device runs the match (loot, damage, CPU warriors, barrier); the others move their own warrior and send their actions. Needs internet (PeerJS, like Internet battles).
 

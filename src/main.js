@@ -199,9 +199,9 @@ class Game {
   }
   // Per-arena colour grade (see GRADE): contrast curve, split toning, vignette, grain.
   applyGrade() {
-    const g = this.arena?.grade || {};
+    const stage = this.arena || this.brStage, g = stage?.grade || {};
     this.renderer.toneMappingExposure = g.exposure ?? 1.15;
-    const rim = this.arena?.rim || {}; RIM.rimColor.value.set(rim.color ?? 0xbfd4ff); RIM.rimStrength.value = rim.strength ?? 0.2;
+    const rim = stage?.rim || {}; RIM.rimColor.value.set(rim.color ?? 0xbfd4ff); RIM.rimStrength.value = rim.strength ?? 0.2;
     if (!this.grade) return;
     const u = this.grade.uniforms;
     u.contrast.value = g.contrast ?? 1.1; u.sat.value = g.sat ?? 1.06;

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { byId, ROSTER } from './data.js';
 import { Fighter } from './combat.js';
 import { BRWorld } from './br_world.js';
-import { FAMILIES, ITEM, TIER, ELEMENTS, FEATURE, THEMES, TRADES, weaponStats, LOOT_RULES } from './br_rules.js';
+import { FAMILIES, ITEM, TIER, ELEMENTS, FEATURE, THEMES, TRADES, weaponStats, LOOT_RULES, SIGNATURES, ASTRA_MAX } from './br_rules.js';
 import { PLANE_Y } from './br_sim.js';
 import { Z } from './br_mapgen.js';
 
@@ -12,6 +12,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+const SIGCOL = { dhanurdhar: 0xff7a1a, vajra: 0xffc070, twinblade: 0x6ad8ff, suryaveer: 0xffd25a, vayurakshak: 0xbff4ff, chhayaketu: 0x9a5cff };
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
 // Small line icons per weapon family / item kind (stroke = currentColor).
@@ -52,6 +53,7 @@ export class BRView {
     this.g = game; this.sim = sim; this.map = map; this.opts = opts;
     this.scene = game.scene; this.cam = game.camera;
     this.world = new BRWorld(this.scene, map, game.q);
+    game.brStage = this.world; game.applyGrade?.();
     this.puppets = new Map(); this.projMeshes = new Map(); this.decals = [];
     this.local = sim.players.find((p) => p.local);
     this.camYaw = Math.atan2(sim.flight.dx, sim.flight.dz); this.camPitch = 0.25; this.camDist = 7; this.camPos = new THREE.Vector3(0, PLANE_Y + 10, 0);
@@ -65,7 +67,7 @@ export class BRView {
     for (const pp of this.puppets.values()) pp.f.dispose(); this.puppets.clear();
     for (const m of this.projMeshes.values()) this.scene.remove(m); this.projMeshes.clear();
     for (const d of this.decals) { this.scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); }
-    this.scene.remove(this.plane, this.lootGroup, this.glider); this.world.dispose();
+    this.scene.remove(this.plane, this.lootGroup, this.glider); this.world.dispose(); if (this.g.brStage === this.world) { this.g.brStage = null; this.g.applyGrade?.(); }
     this.cam.far = 420; this.cam.updateProjectionMatrix();
     this.unbind?.(); document.exitPointerLock?.();
     $('#brLabels').innerHTML = '';
@@ -135,6 +137,7 @@ export class BRView {
     return pp;
   }
   updatePuppets(dt) {
+    this.hitstop = Math.max(0, (this.hitstop || 0) - dt);
     const c = this.focus();
     for (const p of this.sim.players) {
       const d = Math.hypot(p.x - c.x, p.z - c.z);
@@ -147,11 +150,13 @@ export class BRView {
       let st = 'idle', move = null;
       if (p.state === 'dead') { st = 'ko'; pp.deadT += dt; }
       else if (p.state === 'fall') st = p.glide ? 'jump' : 'juggle';
-      else if (A?.type === 'attack' || A?.type === 'relic') {
-        const fam = A.type === 'relic' ? null : FAMILIES[A.fam];
-        const pose = A.type === 'relic' ? (A.el === 'wind' ? 'dashSlash' : 'cast') : A.heavy ? fam.heavyPose : fam.pose;
+      else if (p.downT > 0.25) st = 'down';
+      else if (p.downT > 0) st = 'getup';
+      else if (A?.type === 'attack' || A?.type === 'relic' || A?.type === 'special' || A?.type === 'astra') {
+        const fam = A.type === 'attack' ? FAMILIES[A.fam] || FAMILIES.fists : null;
+        const pose = A.pose || (A.type === 'relic' ? (A.el === 'wind' ? 'dashSlash' : 'cast') : A.type !== 'attack' ? 'cast' : A.heavy ? fam.heavyPose : fam.pose);
         const su = Math.max(2, Math.round(A.wind * 60)), rec = Math.max(4, Math.round((A.dur - A.wind) * 60));
-        move = pp.move?.pose === pose && pp.move.startup === su ? pp.move : { pose, startup: su, active: 4, recovery: rec, limb: A.fam === 'bow' ? 'L' : 'R', spin: A.heavy && pose === 'spinSlash' ? 1 : 0, shoot: A.fam === 'bow' ? { frame: su } : undefined };
+        move = pp.move?.pose === pose && pp.move.startup === su && pp.move.t0 === A ? pp.move : { t0: A, pose, startup: su, active: A.type === 'astra' ? Math.max(4, rec - 12) : 4, recovery: rec, limb: A.fam === 'bow' || pose === 'bowShot' || pose === 'skyShot' ? 'L' : 'R', spin: pose === 'spinSlash' ? 1 : 0, shoot: pose === 'bowShot' || pose === 'skyShot' ? { frame: su } : undefined };
         pp.move = move; st = 'attack'; f.mf = Math.floor(A.t * 60);
       }
       else if (A?.type === 'dodge' || A?.type === 'dash') st = 'dodge';
@@ -167,7 +172,8 @@ export class BRView {
       f.pos.set(p.x, p.state === 'fall' ? 0 : Math.max(0, p.y - ground), p.z);
       f.vel.set(p.vx, 0, p.vz); f.yaw = p.yaw;
       f.hidden = false;
-      f.animate(dt, f);
+      f.animate(this.hitstop > 0 ? dt * 0.08 : dt, f);
+      if (A?.type === 'astra' && Math.random() < 0.5) this.g.fx.aura(V.set(p.x, ground, p.z), SIGCOL[p.defId] || 0xffd27a, 2.2, 2);
       f.model.root.position.y += ground;
       if (f.blob) { f.blob.position.y = ground + 0.06; f.blob.visible = p.state !== 'fall' && !p.swim; }
       if (f.marker) f.marker.position.y = ground + 0.07;
@@ -185,12 +191,14 @@ export class BRView {
       live.add(pr.id); let m = this.projMeshes.get(pr.id);
       if (!m) {
         if (pr.type === 'chakra') { m = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 6, 20), new THREE.MeshBasicMaterial({ color: pr.el ? 0xff8a3a : 0xdfe8ff, toneMapped: false })); m.userData.spin = true; }
+        else if (pr.type === 'cyclone') { m = new THREE.Mesh(new THREE.ConeGeometry(1.3, 3.2, 14, 1, true).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xbff4ff, toneMapped: false, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })); m.userData.twist = true; }
         else if (pr.type === 'crescent') { m = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.12, 6, 20, Math.PI), new THREE.MeshBasicMaterial({ color: 0xfff0b0, toneMapped: false, transparent: true, opacity: 0.85 })); m.userData.flat = true; }
         else m = this.g.fx.projectileMesh(pr.type === 'fireArrow' ? 'fireArrow' : 'arrow', pr.type === 'fireArrow' ? 0xff6a1a : 0xffe0a0);
         this.scene.add(m); this.projMeshes.set(pr.id, m);
       }
       m.position.set(pr.x, pr.y, pr.z);
       if (m.userData.spin) { m.rotation.x = Math.PI / 2; m.rotation.z += 0.5; }
+      else if (m.userData.twist) { m.rotation.set(0, m.rotation.y + 0.45, 0); m.position.y = this.map.ground(pr.x, pr.z) + 1.6; if (Math.random() < 0.5) this.g.fx.dust(V.set(pr.x, this.map.ground(pr.x, pr.z) + 0.1, pr.z), 2, 0xcfe8f0, 1.2); }
       else m.lookAt(V.set(pr.x + pr.vx, pr.y + pr.vy, pr.z + pr.vz));
       if (pr.type === 'fireArrow' && Math.random() < 0.6) this.g.fx.fire(m.position, 0.4);
     }
@@ -213,6 +221,9 @@ export class BRView {
     switch (e.type) {
       case 'hit': {
         const p = pl(e.pid), by = pl(e.by); if (!p) break;
+        if ((by?.local || mine) && e.el === 'phys' || e.big) { if (near(e.x, e.z, 30)) this.hitstop = Math.max(this.hitstop || 0, e.big ? 0.09 : 0.045); }
+        if (e.big && near(e.x, e.z, 25)) { this.g.cam.shake?.(e.down ? 0.28 : 0.15); fx.burst(at(p), by?.local ? 0x3ab0ff : 0xffc070, 1.6, 0.2); }
+        if (by?.local && e.el !== 'zone') this.comboHit();
         const pp = this.puppets.get(p.id); if (pp) { pp.f.flash = 1; pp.f.flashC = new THREE.Color(by?.local ? 0x7ad0ff : e.el === 'fire' ? 0xff7a2a : e.el === 'thunder' ? 0xc9a6ff : 0xffb0a0); }
         if (near(e.x, e.z)) { fx.sparks(at(p), by?.local ? 0x3ab0ff : 0xffa060, 14, 5, 0.09); au.play('hit', e.dmg > 15 ? 2 : 1); }
         if (by?.local) this.popDamage(p, e.dmg, e.el);
@@ -257,7 +268,31 @@ export class BRView {
         break;
       }
       case 'win': this.onWin(e.pid); break;
+      case 'special': { const p = pl(e.pid); if (!p) break; if (mine) this.hint(e.name); if (near(e.x, e.z, 45)) { au.play(e.kind === 'dashCut' || e.kind === 'shadowStep' ? 'zap' : 'charge'); fx.aura(at(p, 0), SIGCOL[p.defId] || 0xffd27a, 1.8, 4); this.say(p, e.name); } if (e.kind === 'slamWave') this.decal(p.x + Math.sin(e.yaw) * 6, p.z + Math.cos(e.yaw) * 6, 5.5, 0xffb060, e.tele + 0.3, true); break; }
+      case 'astra': {
+        const p = pl(e.pid); if (!p) break;
+        if (near(e.x, e.z, 70) || mine) { this.g.banner(`<span style="font-size:.32em;display:block;letter-spacing:.2em">ASTRA</span>${esc(e.name)}`, 1500); au.play('super'); this.g.screenFlash?.(0.35); this.g.cam.shake?.(0.3); this.say(p, e.name); }
+        if (e.r && e.kind !== 'sunBeam' && e.kind !== 'thousandCuts' && e.kind !== 'clones') this.decal(e.kind === 'arrowRain' ? e.x : p.x, e.kind === 'arrowRain' ? e.z : p.z, e.kind === 'arrowRain' ? 9 : e.r, SIGCOL[p.defId] || 0xffd27a, e.tele + (e.kind === 'tornado' ? 2.2 : 1.2), true);
+        break;
+      }
+      case 'mark': if (near(e.x, e.z, 70)) {
+        const y = this.map.ground(e.x, e.z);
+        if (e.kind === 'quake') { fx.ring(V.set(e.x, y + 0.1, e.z), 0xffc070, e.r * 1.3, 0.45); fx.dust(V.set(e.x, y + 0.1, e.z), e.big ? 40 : 14, 0xb89a7a, e.r * 0.6); au.play('heavy'); if (e.big) { this.g.cam.shake?.(0.5); au.play('boom'); } }
+        else if (e.kind === 'rain') { fx.beam(V.set(e.x, y + 26, e.z), V2.set(0.15, -1, 0.1).normalize(), 0xff7a2a, 26, 0.25); fx.fire(V.set(e.x, y, e.z), 1.2); fx.ring(V.set(e.x, y + 0.1, e.z), 0xff7a2a, e.r, 0.3); au.play('bow'); }
+        else if (e.kind === 'storm') { for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, r = Math.random() * e.r; fx.dust(V.set(e.x + Math.cos(a) * r, y + 0.2 + Math.random() * 3, e.z + Math.sin(a) * r), 2, 0xd8f0ff, 0.8); } fx.ring(V.set(e.x, y + 0.2, e.z), 0xbff4ff, e.r, 0.3); if (Math.random() < 0.4) au.play('wind'); }
+      } break;
+      case 'blink': if (near(e.x, e.z, 60)) { const y0 = this.map.ground(e.x0, e.z0), y1 = this.map.ground(e.x, e.z); fx.burst(V.set(e.x0, y0 + 1.2, e.z0), 0x9a5cff, 1.4, 0.25); fx.flash(V.set(e.x, y1 + 1.2, e.z), 0xb08aff, 40, 0.2); fx.sparks(V.set(e.x, y1 + 1.2, e.z), 0xc9a6ff, 16, 5, 0.08); au.play('teleport'); } break;
+      case 'beam': if (near(e.x, e.z, 80)) { const y = this.map.ground(e.x, e.z) + 1.4; fx.beam(V.set(e.x, y, e.z), V2.set(e.dx, 0, e.dz), 0xffd25a, e.len, 0.9); fx.flash(V.set(e.x, y, e.z), 0xffe08a, 80, 0.3); au.play('boom'); this.g.cam.shake?.(0.35); } break;
     }
+  }
+  comboHit() {
+    const now = this.t; this.combo = now - (this.comboT || 0) < 1.3 ? (this.combo || 0) + 1 : 1; this.comboT = now;
+    const el = $('#brCombo'); if (!el) return;
+    if (this.combo >= 2) { el.innerHTML = `<b>${this.combo}</b> HITS`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+  }
+  say(p, text) { // move name over a warrior's head
+    const pp = this.puppets.get(p.id); if (!pp) return;
+    this.sayings = (this.sayings || []).filter((s) => s.t > 0); this.sayings.push({ p, text, t: 1.4 });
   }
   popDamage(p, dmg, el) {
     const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.4, p.z).project(this.cam); if (v.z > 1) return;
@@ -313,12 +348,12 @@ export class BRView {
     I.mx = rt.x * s.x + fw.x * s.y; I.mz = rt.z * s.x + fw.z * s.y;
     // buttons: held vs pressed
     const held = {
-      light: s.light || this.mouse.l || T.brLight, heavy: s.heavy || this.mouse.r || T.brHeavy, block: s.block || T.brBlock || K.KeyC, dodge: s.dodge || T.brDodge,
-      jump: s.jump || T.brJump, special: s.special || K.KeyQ || T.brSpecial, heal: s.ult || K.KeyH || T.brHeal, use: K.KeyF || K.KeyE || T.brUse || pad?.buttons[3]?.pressed && false, swap: K.KeyR || K.Digit1 || K.Digit2 || K.KeyX || T.brSwap,
+      light: s.light || this.mouse.l, heavy: s.heavy || this.mouse.r, block: s.block || K.KeyC, dodge: s.dodge,
+      jump: s.jump, special: s.special, astra: s.ult, relic: K.KeyQ || T.brRelic, heal: K.KeyH || T.brHeal, use: K.KeyF || K.KeyE || T.brUse, swap: K.KeyR || K.Digit1 || K.Digit2 || K.KeyX || T.brSwap,
     };
     const press = (k) => held[k] && !this.prevBtn[k];
     const out = { block: !!held.block };
-    for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'heal', 'swap', 'use']) out[k] = press(k);
+    for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'astra', 'relic', 'heal', 'swap', 'use']) out[k] = press(k);
     // holding light keeps attacking
     if (held.light && !P.act && !out.light && this.prevBtn.light) out.light = true;
     Object.assign(this.prevBtn, held);
@@ -372,7 +407,7 @@ export class BRView {
 
   // ---------------------------------------------------------------- frame
   update(dt) {
-    this.t += dt;
+    this.t += dt; for (const sy of this.sayings || []) sy.t -= dt;
     const sim = this.sim, P = this.local;
     // vimana
     const pp = sim.planePos(); this.plane.visible = sim.phase === 'plane' || !pp.done;
@@ -410,6 +445,10 @@ export class BRView {
     $('#brHp i').style.width = (P.hp / P.maxHp * 100) + '%'; $('#brHp').classList.toggle('low', P.hp < 30);
     $('#brSt i').style.width = (P.st / P.maxSt * 100) + '%';
     $('#brHpN').textContent = Math.ceil(P.hp);
+    const SG = SIGNATURES[P.defId] || SIGNATURES.suryaveer, full = P.astra >= ASTRA_MAX;
+    $('#brAstra i').style.width = Math.min(100, P.astra / ASTRA_MAX * 100) + '%'; $('#brAstra').classList.toggle('full', full);
+    const sk = `${P.spCd > 0 ? Math.ceil(P.spCd) : 'ready'}|${full}`;
+    if (sk !== this.lastSk) { this.lastSk = sk; $('#brSkills').innerHTML = `<span class="${P.spCd > 0 ? '' : 'ok'}"><kbd>${isTouch ? 'Special' : 'U'}</kbd>${esc(SG.special.name)}${P.spCd > 0 ? ` <i>${Math.ceil(P.spCd)}s</i>` : ''}</span><span class="${full ? 'ok astra' : ''}"><kbd>${isTouch ? 'Astra' : 'I'}</kbd>${esc(SG.astra.name)}${full ? '' : ` <i>${Math.floor(P.astra)}%</i>`}</span>`; }
     const buffs = []; if (P.armour) buffs.push(`<span style="color:${TIER[ITEM[P.armour.id].tier].color}">${icon('armour')}${Math.round(ITEM[P.armour.id].armour * 100)}%</span>`);
     if (P.wards.fire > 0) buffs.push(`<span style="color:#ff8a3a">${icon('ward')}${Math.ceil(P.wards.fire)}s</span>`); if (P.wards.thunder > 0) buffs.push(`<span style="color:#c9a6ff">${icon('ward')}${Math.ceil(P.wards.thunder)}s</span>`);
     for (const k in P.perks) buffs.push(`<span title="${k}">${icon('scroll')}</span>`);
@@ -438,10 +477,12 @@ export class BRView {
     const hi = $('#brHurt'); hi.style.opacity = this.hurtT * 2; if (this.hurtDir != null) hi.style.transform = `translate(-50%,-50%) rotate(${-(this.hurtDir - this.camYaw) * 180 / Math.PI}deg)`;
     // touch buttons state
     if ($('#brTouch').classList.contains('show')) {
-      $('#brTouch [data-act=brSpecial]').classList.toggle('ready', !!P.relic && P.relicCd <= 0);
-      $('#brTouch [data-act=brSpecial]').style.display = P.relic ? '' : 'none';
+      $('#brTouch [data-act=brRelic]').classList.toggle('ready', !!P.relic && P.relicCd <= 0);
+      $('#brTouch [data-act=brRelic]').style.display = P.relic ? '' : 'none';
       $('#brTouch [data-act=brUse]').classList.toggle('ready', !!u);
-      $('#brTouch [data-act=brJump]').textContent = P.state === 'plane' ? 'Drop' : 'Jump';
+      $('#brTouch [data-act=special]').classList.toggle('ready', P.spCd <= 0);
+      $('#brTouch [data-act=ult]').classList.toggle('ready', full);
+      $('#brTouch [data-act=jump]').textContent = P.state === 'plane' ? 'Drop' : 'Jump';
     }
     this.drawMini(); if ($('#brMapBig').classList.contains('show')) this.drawBig();
     // kill feed
@@ -457,6 +498,7 @@ export class BRView {
       const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.5, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
       out.push(`<div class="brTag${p.boss ? ' boss' : ''}" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%"><span>${esc(p.name)}</span><i><b style="width:${p.hp / p.maxHp * 100}%"></b></i></div>`);
     }
+    for (const sy of this.sayings || []) { if (sy.t <= 0 || !sy.p.alive) continue; const p = sy.p; const v = V.set(p.x, this.map.ground(p.x, p.z) + 3.1 + (1.4 - sy.t) * 0.6, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push(`<div class="brSay" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%;opacity:${Math.min(1, sy.t * 2)}">${esc(sy.text)}</div>`); }
     const h = out.join(''); if (h !== this.lastLabels) { box.innerHTML = h; this.lastLabels = h; }
   }
   mapXY(x, z, s, cx, cz, size) { return [(x - cx) * s + size / 2, (z - cz) * s + size / 2]; }
