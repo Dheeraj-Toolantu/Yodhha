@@ -155,7 +155,14 @@ export function syntheticArea(center, sizeM, seed) {
 }
 
 // Main entry: real data when possible, otherwise the offline fallback (and say so).
-export async function loadArea(center, sizeM, { signal, onStatus, forceOffline } = {}) {
+export async function loadArea(center, sizeM, { signal, onStatus, forceOffline, fromMap } = {}) {
+  if (fromMap && !forceOffline) { // first choice: the features of the world map already on screen
+    try {
+      const f = await fromMap();
+      if (f && f.roads.length >= 6) return f;
+      if (f) onStatus?.('The world map shows little here; asking the OpenStreetMap servers…');
+    } catch (e) { if (signal?.aborted) throw e; }
+  }
   if (!forceOffline) {
     try {
       const els = await fetchOverpass(bboxOf(center, sizeM), signal, onStatus);
@@ -173,3 +180,57 @@ export async function loadArea(center, sizeM, { signal, onStatus, forceOffline }
 // Compact transfer form (host -> players in an online match).
 export function packFeatures(f) { return JSON.stringify(f); }
 export function unpackFeatures(s) { return typeof s === 'string' ? JSON.parse(s) : s; }
+
+// ------------------------------------------------------------------ features from the loaded world map
+// The picker map shows OpenStreetMap vector tiles (OpenMapTiles schema, served by OpenFreeMap). The
+// features already loaded for the chosen square are turned into OSM-like elements, so the battlefield
+// is built from exactly the map the player is looking at, with no second download.
+const OMT_SHOP = /shop|store|grocery|bakery|butcher|clothes|clothing|supermarket|mall|marketplace|jewelry|books|hardware|furniture|electronics|mobile_phone|optician|pharmacy|chemist|convenience|kiosk|beauty|hairdresser|gift|toys|shoes|bag|florist/;
+function omtTags(layer, p) {
+  const c = p.class || '', s = p.subclass || '';
+  switch (layer) {
+    case 'transportation': {
+      if (/^(rail|transit|ferry|path|track|aerialway|pier|bridge)$/.test(c) || p.brunnel === 'ford') return null;
+      const hw = c === 'motorway' || c === 'trunk' ? c : /^(primary|secondary|tertiary)$/.test(c) ? c : /^(minor|service|living_street|residential|unclassified|pedestrian)$/.test(c) ? 'residential' : null;
+      if (!hw) return null;
+      const t = { highway: hw }; if (p.brunnel === 'bridge') t.bridge = 'yes'; if (p.brunnel === 'tunnel') t.tunnel = 'yes'; return t;
+    }
+    case 'waterway': return /^(river|canal|stream)$/.test(c) ? { waterway: c, ...(p.brunnel === 'tunnel' ? { tunnel: 'yes' } : {}) } : null;
+    case 'water': return c === 'swimming_pool' ? null : { natural: 'water' };
+    case 'park': return { leisure: 'park' };
+    case 'landcover': return c === 'wood' ? { natural: 'wood' } : (c === 'grass' && /park|garden|recreation/.test(s)) ? { leisure: 'park' } : null;
+    case 'landuse': return /^(commercial|retail)$/.test(c) ? { landuse: 'commercial' } : c === 'industrial' ? { landuse: 'industrial' } : c === 'stadium' ? { leisure: 'stadium' } : /^(school|college|university)$/.test(c) ? { amenity: 'school' } : c === 'hospital' ? { amenity: 'hospital' } : null;
+    case 'mountain_peak': return { natural: 'peak' };
+    case 'poi': {
+      if (c === 'hospital' || /^(hospital|clinic)$/.test(s)) return { amenity: 'hospital' };
+      if (/^(school|college)$/.test(c) || /^(school|college|university)$/.test(s)) return { amenity: 'school' };
+      if (c === 'fuel') return { amenity: 'fuel' };
+      if (c === 'place_of_worship' || /^(monument|castle|fort|ruins|archaeological_site|memorial)$/.test(s) || c === 'castle' || c === 'monument') return c === 'place_of_worship' ? { amenity: 'place_of_worship' } : { historic: s || c };
+      if (c === 'railway') return /subway/.test(s) ? { railway: 'subway_entrance' } : /^(station|halt)$/.test(s) ? { railway: 'station' } : null;
+      if (c === 'stadium' || s === 'stadium') return { leisure: 'stadium' };
+      if (OMT_SHOP.test(c) || OMT_SHOP.test(s)) return { shop: s || c };
+      return null;
+    }
+  }
+  return null;
+}
+export const TILE_LAYERS = ['transportation', 'waterway', 'water', 'park', 'landcover', 'landuse', 'poi', 'mountain_peak'];
+export function elementsFromTiles(byLayer) {
+  const out = [], seen = new Set(), g = (c) => c.map(([lon, lat]) => ({ lat, lon }));
+  for (const layer in byLayer) for (const f of byLayer[layer]) {
+    const tags = omtTags(layer, f.properties || {}); if (!tags) continue;
+    const G = f.geometry; if (!G) continue;
+    const key = layer + '|' + (f.id ?? '') + '|' + JSON.stringify(G.coordinates).slice(0, 80); // the same feature comes once per tile
+    if (seen.has(key)) continue; seen.add(key);
+    if (G.type === 'Point') out.push({ type: 'node', tags, lat: G.coordinates[1], lon: G.coordinates[0] });
+    else if (G.type === 'MultiPoint') for (const c of G.coordinates) out.push({ type: 'node', tags, lat: c[1], lon: c[0] });
+    else if (G.type === 'LineString') out.push({ type: 'way', tags, geometry: g(G.coordinates) });
+    else if (G.type === 'MultiLineString') for (const l of G.coordinates) out.push({ type: 'way', tags, geometry: g(l) });
+    else if (G.type === 'Polygon') out.push({ type: 'way', tags, geometry: g(G.coordinates[0]) });
+    else if (G.type === 'MultiPolygon') for (const p of G.coordinates) out.push({ type: 'way', tags, geometry: g(p[0]) });
+  }
+  return out;
+}
+export function featuresFromTiles(byLayer, center, sizeM) {
+  const f = normalizeOsm(elementsFromTiles(byLayer), center, sizeM); f.source = 'worldmap'; return f;
+}

@@ -68,8 +68,8 @@ How it works: both phones run the same fixed-step simulation in lockstep. Each p
 
 Menu → **Rann Bhoomi**. Up to 24 warriors (you, friends and CPU warriors) jump from a flying vimana onto a battlefield built from a real place, loot weapons and fight until one is left, while the Maya barrier closes in.
 
-1. **Pick the area.** Move the world map so the gold square covers the 5 km × 5 km area you want, or search for a place, use your location or pick a famous city. Choose your warrior, the world theme (*Itihasa*, epic India, or *Mistvale*, high fantasy), how places of worship are handled and how many CPU warriors join.
-2. **Smart battle conversion.** The game downloads that square's roads, railways, stations, hospitals, schools, fuel stations, parks, shops, industry, bridges, water, stadiums, hills and places of worship from OpenStreetMap (Overpass API) and converts each into a fantasy place. A 5 km square becomes a 2 km battlefield. If the map servers can't be reached, it builds a fictional land for that spot and says so.
+1. **Pick the area.** The world map is the same one the AR kite battle game uses: MapLibre GL with free OpenStreetMap vector tiles from OpenFreeMap in the game palette, 3D buildings and a tilted view with sky haze, falling back to the standard OSM tiles. Move it so the gold square covers the 5 km × 5 km area you want, or search for a place, use your location or pick a famous city. Choose your warrior, the world theme (*Itihasa*, epic India, or *Mistvale*, high fantasy), how places of worship are handled and how many CPU warriors join.
+2. **Smart battle conversion, on the same map.** The battlefield is built from the map features already loaded for that square (roads, railways, stations, hospitals, schools, fuel stations, parks, shops, industry, bridges, water, stadiums, hills and places of worship); if the map shows too little, or only the fallback tiles loaded, the game asks the OpenStreetMap Overpass API instead. Each feature becomes a fantasy place. The converted battlefield is then laid over that same map, which tilts to 3D with a pin and fantasy name for every place and the first barrier ring; a slider blends between the real map and the battlefield. A 5 km square becomes a 2 km battlefield. If the map servers can't be reached, it builds a fictional land for that spot and says so.
 3. **Validation report.** Before the match you see what each feature became and the result of every check. A map that fails is repaired, regenerated (up to 2 more tries) or rejected.
 
 | Real feature | Becomes | Role in the match |
@@ -145,7 +145,8 @@ Internet and Wi-Fi battles cover friendly 1v1 with a room code. The BRD's live-s
 - `src/ai.js` – CPU opponent and practice dummy
 - `src/input.js` – keyboard, touch and gamepad input
 - `src/br_rules.js` – Rann Bhoomi conversion rules and themes, validation thresholds, weapon families, rarities, items and versioned loot tables
-- `src/br_geo.js` – place search, OpenStreetMap download (Overpass) and normalisation, offline fictional land
+- `src/br_worldmap.js` – the world map (MapLibre GL + OpenFreeMap vector tiles, game palette, raster fallback), the 5 km square, reading its features, and the battlefield overlay
+- `src/br_geo.js` – place search, map-tile and Overpass features to battlefield input, offline fictional land
 - `src/br_mapgen.js` – smart battle conversion (grid, terrain, places, structures, loot, spawns) and map validation with repair, regeneration or rejection
 - `src/br_world.js` – battlefield rendering (terrain, instanced buildings and trees, bridges, water, sky, Maya barrier)
 - `src/br_sim.js` – battle royale simulation: drop, movement, weapons, relics, loot, objectives, barrier, CPU warriors

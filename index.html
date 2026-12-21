@@ -259,9 +259,15 @@ h1,h2,h3,.display{font-family:'Rozha One',serif;font-weight:400;margin:0;line-he
 #brSetup{padding:0;background:#0d0812}
 .brWrap{display:flex;width:100%;height:100%}
 .brMapPane{position:relative;flex:1;min-width:0;background:#1a1420}
-#brLeaflet{position:absolute;inset:0;z-index:0}
-#brSquare{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid var(--gold);box-shadow:0 0 0 9999px rgba(10,6,14,.38),0 0 24px rgba(255,138,31,.6) inset;pointer-events:none;z-index:500}
-#brSquare span{position:absolute;left:0;top:-24px;font-weight:700;color:var(--gold);text-shadow:0 1px 3px #000;white-space:nowrap}
+#brWorldMap{position:absolute;inset:0;z-index:0;background:#bfe3a8}
+.brSqTag{font-weight:700;color:#ffd98a;text-shadow:0 1px 3px #000,0 0 8px #000;white-space:nowrap;padding:0 0 4px 2px;pointer-events:none;font-size:14px}
+.brPin{display:flex;flex-direction:column;align-items:center;pointer-events:auto;cursor:default}
+.brPin span{font-size:18px;line-height:26px;width:28px;height:28px;text-align:center;border-radius:50%;background:rgba(20,10,16,.82);border:2px solid #f2c14e;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+.brPin.big span{width:34px;height:34px;line-height:31px;font-size:21px;border-color:#ff8a1f}.brPin.calm span{border-color:#8fe0a0}
+.brPin b{font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000,0 0 4px #000;white-space:nowrap;margin-top:1px}
+.brPin.minor span{width:22px;height:22px;line-height:19px;font-size:13px;opacity:.85}.brPin.minor b,.brFar .brPin:not(.big) b{display:none}.brPin:hover b{display:block!important}
+.brBlend{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;margin:4px 0}.brBlend input{flex:1;accent-color:var(--saffron)}
+#brGen.docked{background:none;justify-content:flex-end;align-items:stretch;padding:0;pointer-events:none}
 .brTools{position:absolute;left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));right:10px;z-index:600;display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
 .brTools input,.brTools select{font:inherit;color:var(--ink);background:rgba(13,8,18,.9);border:1px solid rgba(242,193,78,.5);border-radius:6px;padding:7px 10px;min-height:38px}
 .brTools input{width:min(260px,40vw)}
@@ -282,6 +288,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 .brRuleRow b{color:var(--ink)}.brRuleRow em{font-style:normal;color:var(--gold)}.brRuleRow small{display:block;color:var(--dim)}
 .brRuleRow input{width:20px;height:20px;accent-color:var(--saffron)}
 #brGen .panel{width:min(720px,96vw)}
+#brGen.docked .panel{pointer-events:auto;width:min(420px,44vw);max-height:none;height:100%;border-radius:0;overflow:auto;margin:0}
 .brProg{height:6px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden;margin:8px 0}.brProg i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--saffron),var(--gold));transition:width .3s}
 .brChecks{display:flex;flex-direction:column;gap:4px;margin:8px 0}
 .brChecks div{display:grid;grid-template-columns:86px minmax(0,1fr);gap:8px;font-size:14px;padding:5px 8px;border-radius:4px;background:rgba(0,0,0,.25)}
@@ -502,8 +509,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 
 <section id="brSetup" class="screen"><div class="brWrap">
   <div class="brMapPane">
-    <div id="brLeaflet"></div>
-    <div id="brSquare"><span id="brSqLbl">5 km × 5 km battlefield</span></div>
+    <div id="brWorldMap"></div>
     <div class="brTools">
       <input id="brSearch" placeholder="Search a city, area or landmark" autocomplete="off" enterkeyhint="search">
       <button class="btn" id="brSearchBtn">Search</button>

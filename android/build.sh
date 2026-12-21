@@ -27,6 +27,10 @@ if [ ! -f "$C/peerjs/package/dist/peerjs.min.js" ]; then
   echo "Fetching PeerJS 1.5.5 (internet battles)…"
   mkdir -p "$C/peerjs" && (cd "$C/peerjs" && curl -fsSL -o peerjs.tgz https://registry.npmjs.org/peerjs/-/peerjs-1.5.5.tgz && tar xzf peerjs.tgz)
 fi
+if [ ! -f "$C/maplibre/package/dist/maplibre-gl.js" ]; then
+  echo "Fetching MapLibre GL 5.24.2 (Rann Bhoomi world map)…"
+  mkdir -p "$C/maplibre" && (cd "$C/maplibre" && curl -fsSL -o maplibre.tgz https://registry.npmjs.org/maplibre-gl/-/maplibre-gl-5.24.2.tgz && tar xzf maplibre.tgz)
+fi
 if [ ! -f "$C/fonts/fonts.css" ]; then
   echo "Fetching fonts (Rozha One, Rajdhani — SIL Open Font License)…"
   mkdir -p "$C/fonts"
@@ -41,8 +45,9 @@ fi
 
 echo "Assembling game assets…"
 W="$B/apk/assets/www"
-mkdir -p "$W/src" "$W/vendor/three/build" "$W/vendor/three/examples/jsm" "$W/vendor/peerjs" "$W/fonts"
+mkdir -p "$W/src" "$W/vendor/three/build" "$W/vendor/three/examples/jsm" "$W/vendor/peerjs" "$W/vendor/maplibre" "$W/fonts"
 cp "$C/peerjs/package/dist/peerjs.min.js" "$W/vendor/peerjs/"
+cp "$C/maplibre/package/dist/maplibre-gl.js" "$C/maplibre/package/dist/maplibre-gl.css" "$W/vendor/maplibre/"
 cp "$ROOT"/src/*.js "$W/src/"
 cp "$C/three/package/build/three.module.js" "$W/vendor/three/build/"
 for d in postprocessing shaders environments utils; do cp -r "$C/three/package/examples/jsm/$d" "$W/vendor/three/examples/jsm/"; done

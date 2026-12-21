@@ -2,7 +2,8 @@
 // with its validation report, the offline match against CPU warriors, online rooms and results.
 import { ROSTER, byId } from './data.js';
 import { FEATURES, THEMES, DEFAULT_BR_OPTIONS, BOTS, RULES_VERSION, LOOT_TABLES, FEATURE } from './br_rules.js';
-import { loadArea, searchPlace, mPerDegLon } from './br_geo.js';
+import { loadArea, searchPlace } from './br_geo.js';
+import { loadMapLibre, WorldMap, battlefieldOverlay } from './br_worldmap.js';
 import { generateMap, Z, RD } from './br_mapgen.js';
 import { BRSim } from './br_sim.js';
 import { BRView } from './br_view.js';
@@ -24,16 +25,6 @@ const HELP = `<b>Goal:</b> be the last warrior standing. Jump from the vimana, l
 <b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
 <b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
-function loadLeaflet() {
-  if (window.L) return Promise.resolve(window.L);
-  return new Promise((ok, fail) => {
-    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'; document.head.append(css);
-    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
-    s.onload = () => (window.L ? ok(window.L) : fail(new Error('no leaflet'))); s.onerror = () => fail(new Error('leaflet failed'));
-    document.head.append(s); setTimeout(() => fail(new Error('timeout')), 15000);
-  });
-}
-
 export class BattleRoyale {
   constructor(game) {
     this.g = game;
@@ -47,33 +38,22 @@ export class BattleRoyale {
   // ================================================================ setup screen
   open() {
     this.g.show('brSetup'); this.renderPicks(); this.renderRules(); this.updateHostNote();
-    if (!this.lmap && !this.leafletTried) {
-      this.leafletTried = true;
-      loadLeaflet().then((L) => this.initLeaflet(L)).catch(() => {
-        $('#brLeaflet').innerHTML = `<div class="brNoMap"><div><h3 style="color:var(--gold)">The world map could not load</h3><p>Pick a famous place or search for one; the battlefield is built around it. Without internet a fictional land is generated for the spot.</p></div></div>`;
-        $('#brSquare').style.width = $('#brSquare').style.height = 'min(60%,60vh)';
+    if (!this.wmap && !this.mapTried) {
+      this.mapTried = true;
+      loadMapLibre().then((lib) => {
+        this.wmap = new WorldMap(lib, $('#brWorldMap'), this.center, this.opts.areaKm);
+        this.wmap.onMove = (c) => { if (!this.wmap.locked) this.center = c; this.updateCoords(); };
+      }).catch(() => {
+        this.mapTried = false;
+        $('#brWorldMap').innerHTML = `<div class="brNoMap"><div><h3 style="color:var(--gold)">The world map could not load</h3><p>Check your internet connection, or pick a famous place or search for one; the battlefield is built around it. Without internet a fictional land is generated for the spot.</p></div></div>`;
       });
     }
-    this.lmap?.invalidateSize(); this.updateCoords();
-  }
-  initLeaflet(L) {
-    const m = this.lmap = L.map('brLeaflet', { zoomControl: false, attributionControl: true, worldCopyJump: true }).setView([this.center.lat, this.center.lon], 13);
-    L.control.zoom({ position: 'bottomright' }).addTo(m);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, minZoom: 3, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(m);
-    const upd = () => { const c = m.getCenter(); this.center = { lat: c.lat, lon: ((c.lng + 540) % 360) - 180 }; this.sizeSquare(); this.updateCoords(); };
-    m.on('move zoom resize', upd); upd();
-    setTimeout(() => { m.invalidateSize(); upd(); }, 100);
-  }
-  sizeSquare() {
-    const m = this.lmap; if (!m) return;
-    const c = m.getCenter(), half = (this.opts.areaKm * 1000) / 2, dl = half / mPerDegLon(c.lat);
-    const p1 = m.latLngToContainerPoint(c), p2 = m.latLngToContainerPoint([c.lat, c.lng + dl]);
-    const px = Math.max(20, (p2.x - p1.x) * 2), box = $('#brLeaflet').getBoundingClientRect();
-    if (px > Math.min(box.width, box.height) * 0.92 && m.getZoom() > 3) { m.setZoom(m.getZoom() - 1); return; }
-    $('#brSquare').style.width = $('#brSquare').style.height = px + 'px';
+    setTimeout(() => this.wmap?.resize(), 50); this.updateCoords();
   }
   updateCoords() { $('#brCoords').textContent = `${this.center.lat.toFixed(4)}°, ${this.center.lon.toFixed(4)}° · ${this.opts.areaKm} km × ${this.opts.areaKm} km`; }
-  goTo(lat, lon) { this.center = { lat, lon }; if (this.lmap) this.lmap.setView([lat, lon], 13); this.updateCoords(); }
+  goTo(lat, lon) { this.center = { lat, lon }; this.closeReport(); this.wmap?.setCenter(this.center); this.updateCoords(); }
+  // The report docks beside the map (the map stays visible); closing it frees the square again.
+  closeReport() { this.abort?.abort(); this.g.overlay('brGen', false); this.wmap?.unlock(); }
   bindSetup() {
     $('#brPreset').innerHTML = '<option value="">Famous places…</option>' + PRESETS.map((p, i) => `<option value="${i}">${p[0]}</option>`).join('');
     $('#brPreset').onchange = (e) => { const p = PRESETS[+e.target.value]; if (p) this.goTo(p[1], p[2]); e.target.value = ''; };
@@ -128,14 +108,15 @@ export class BattleRoyale {
   // ================================================================ smart battle conversion
   async generate(seed, features) {
     this.abort?.abort(); const ac = this.abort = new AbortController();
-    this.g.overlay('brGen', true);
+    $('#brGen').classList.toggle('docked', !!this.wmap); this.g.overlay('brGen', true);
     $('#brGenTitle').textContent = 'Forging the battlefield…'; $('#brGenBody').innerHTML = ''; $('#brGenBtns').innerHTML = '<button class="btn" id="brGenCancel">Cancel</button>';
-    $('#brGenCancel').onclick = () => { ac.abort(); this.g.overlay('brGen', false); };
+    $('#brGenCancel').onclick = () => this.closeReport();
     const status = (s, k) => { $('#brGenStatus').textContent = s; if (k != null) $('#brGenBar').style.width = k * 100 + '%'; };
     try {
       if (!features) {
         status('Reading roads, rivers, parks and landmarks of the chosen area…', 0.12);
-        features = await loadArea({ ...this.center }, this.opts.areaKm * 1000, { signal: ac.signal, onStatus: (s) => status(s, 0.35) });
+        status(this.wmap?.vectorSource ? 'Reading roads, rivers, parks and landmarks from the world map…' : 'Downloading the area from OpenStreetMap…', 0.12);
+        features = await loadArea({ ...this.center }, this.opts.areaKm * 1000, { signal: ac.signal, onStatus: (s) => status(s, 0.35), fromMap: this.wmap?.vectorSource ? () => this.wmap.features() : null });
       }
       if (ac.signal.aborted) return;
       status('Converting real features into a fantasy battlefield and checking it…', 0.6);
@@ -145,13 +126,13 @@ export class BattleRoyale {
       const map = generateMap(features, opts, this.qUsed, seed);
       if (ac.signal.aborted) return;
       this.features = features; this.map = map; this.seed = seed; this.mapOpts = opts;
-      status(`Done in ${map.report.ms} ms (attempt ${map.report.attempt + 1}). Data: ${features.source === 'osm' ? 'OpenStreetMap' : 'fictional land (map servers unreachable or area empty)'}.`, 1);
+      status(`Done in ${map.report.ms} ms (attempt ${map.report.attempt + 1}). Data: ${features.source === 'worldmap' ? 'the world map (OpenStreetMap)' : features.source === 'osm' ? 'OpenStreetMap' : 'fictional land (map servers unreachable or area empty)'}.`, 1);
       this.showReport(map);
     } catch (e) {
       if (ac.signal.aborted) return;
       console.error(e);
       status('Something went wrong while building the battlefield: ' + e.message, 1);
-      $('#brGenBtns').innerHTML = '<button class="btn" id="brGenClose">Back</button>'; $('#brGenClose').onclick = () => this.g.overlay('brGen', false);
+      $('#brGenBtns').innerHTML = '<button class="btn" id="brGenClose">Back</button>'; $('#brGenClose').onclick = () => this.closeReport();
     }
   }
   qName() { const q = this.g.quality(); return q.detail >= 2 ? 'high' : q.detail === 1 ? 'medium' : 'low'; }
@@ -161,20 +142,24 @@ export class BattleRoyale {
     const counts = {}; for (const p of map.pois) counts[p.cat] = (counts[p.cat] || 0) + 1;
     const conv = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span><b>${n}×</b> ${esc(T.names[k] || k)}<br><small style="color:var(--dim)">${esc(FEATURE[k]?.real || 'Empty quarters')}</small></span>`).join('');
     const extra = [`<span><b>${map.bridges.length}</b> ${esc(T.names.bridge)}s</span>`, `<span><b>${map.tunnels.length}</b> vault tunnels</span>`, `<span><b>${map.loot.length}</b> loot spots · table ${esc(LOOT_TABLES.version)}</span>`, `<span><b>${map.spawns.length}</b> landing spots</span>`].join('');
-    $('#brGenBody').innerHTML = `<canvas id="brPreview" width="300" height="300" aria-label="Battlefield preview"></canvas>
+    $('#brGenBody').innerHTML = `${this.wmap ? `<label class="brBlend">Real map <input type="range" id="brBlend" min="0" max="1" step="0.05" value="0.82"> Battlefield</label>` : '<canvas id="brPreview" width="300" height="300" aria-label="Battlefield preview"></canvas>'}
       <h3 style="font-family:Rajdhani;color:var(--gold);margin:8px 0 2px">Conversion</h3><div class="brConv">${conv}${extra}</div>
       <h3 style="font-family:Rajdhani;color:var(--gold);margin:8px 0 2px">Validation (§10.3)</h3>
       <div class="brChecks">${R.checks.map((c) => `<div class="${c.status}"><b>${c.status}</b><span>${esc(c.label)}<small>${esc(c.detail)}</small></span></div>`).join('')}</div>
       ${ok ? '' : `<p class="note" style="color:#ff8a8a">${esc(R.fatal || 'This area could not be made fair and playable.')} Try another area or regenerate.</p>`}`;
-    this.drawPreview($('#brPreview'), map);
+    if (this.wmap) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = map.N; this.drawPreview(cv, map, false);
+      this.wmap.showBattlefield(battlefieldOverlay(map, this.features, cv, T, FEATURE));
+      $('#brBlend').oninput = (e) => this.wmap.setFieldOpacity(+e.target.value);
+    } else this.drawPreview($('#brPreview'), map, true);
     const host = this.net?.isHost, client = this.net && !this.net.isHost;
     $('#brGenBtns').innerHTML = client ? '' : `<button class="btn" id="brGArea">Change area</button><button class="btn" id="brGRe">Regenerate</button>${ok ? `<button class="btn main" id="brGStart">${host ? `Start for the room (${this.net.lobby.length})` : 'Start battle'}</button>` : ''}`;
     if (client) return;
-    $('#brGArea').onclick = () => this.g.overlay('brGen', false);
+    $('#brGArea').onclick = () => this.closeReport();
     $('#brGRe').onclick = () => this.generate(this.lastSeed = (this.seed + 1013) >>> 0, this.features);
     if (ok) $('#brGStart').onclick = () => { this.g.audio.play('uiBig'); host ? this.hostStart() : this.startOffline(); };
   }
-  drawPreview(cv, map) {
+  drawPreview(cv, map, dots = true) {
     const T = THEMES[map.theme].colors, N = map.N, g = cv.getContext('2d'), img = g.createImageData(N, N);
     const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
     const zc = { [Z.FIELD]: hex(T.field), [Z.FOREST]: hex(T.forest), [Z.BAZAAR]: hex(T.bazaar), [Z.FORGE]: hex(T.forge), [Z.WATER]: hex(T.water), [Z.COLOSSEUM]: hex(T.colosseum), [Z.SANCT]: hex(T.sanctuary), [Z.EXCLUDED]: hex(T.excluded), [Z.VILLAGE]: hex(T.village) };
@@ -187,8 +172,8 @@ export class BattleRoyale {
     const tmp = document.createElement('canvas'); tmp.width = tmp.height = N; tmp.getContext('2d').putImageData(img, 0, 0);
     g.imageSmoothingEnabled = false; g.drawImage(tmp, 0, 0, cv.width, cv.height);
     const s = cv.width / map.W, X = (x) => (x + map.W / 2) * s;
-    for (const p of map.pois) { g.fillStyle = p.cat === 'stadium' ? '#ff5050' : p.neutral ? '#a0ffb0' : '#ffd98a'; g.beginPath(); g.arc(X(p.x), X(p.z), 2.5, 0, 7); g.fill(); }
-    g.strokeStyle = 'rgba(120,200,255,.8)'; g.lineWidth = 1.5; const z0 = map.zones[0]; g.beginPath(); g.arc(X(z0.x), X(z0.z), z0.r * s, 0, 7); g.stroke();
+    if (dots) for (const p of map.pois) { g.fillStyle = p.cat === 'stadium' ? '#ff5050' : p.neutral ? '#a0ffb0' : '#ffd98a'; g.beginPath(); g.arc(X(p.x), X(p.z), 2.5, 0, 7); g.fill(); }
+    if (dots) { g.strokeStyle = 'rgba(120,200,255,.8)'; g.lineWidth = 1.5; const z0 = map.zones[0]; g.beginPath(); g.arc(X(z0.x), X(z0.z), z0.r * s, 0, 7); g.stroke(); }
   }
 
   // ================================================================ matches
@@ -203,7 +188,7 @@ export class BattleRoyale {
     this.begin({ seed: this.seed, players, authority: true }, 'offline');
   }
   begin(cfg, mode) {
-    const g = this.g;
+    const g = this.g; this.wmap?.unlock();
     this.mode = mode; this.ended = false; this.acc = 0; this.sendT = 0; this.invT = 0; this.evBuf = []; this.invDirty = new Set();
     g.endMatchCleanup?.(); g.clearDisplay();
     if (g.arena) { g.arena.dispose(); g.arena = null; }
@@ -347,7 +332,7 @@ export class BattleRoyale {
   onHost(m) {
     if (m.k === 'map') {
       this.mapOpts = m.opts; this.seed = m.seed;
-      this.g.overlay('brLobby', false); this.g.overlay('brGen', true);
+      this.g.overlay('brLobby', false); this.open(); this.center = { ...m.features.center }; this.wmap?.setCenter(this.center, false); $('#brGen').classList.toggle('docked', !!this.wmap); this.g.overlay('brGen', true);
       $('#brGenTitle').textContent = 'Building the battlefield…'; $('#brGenStatus').textContent = 'The host chose an area. Converting it on this device…'; $('#brGenBody').innerHTML = ''; $('#brGenBtns').innerHTML = '';
       setTimeout(() => {
         this.features = m.features; this.map = generateMap(m.features, m.opts, m.q || 'medium', m.seed);
@@ -409,7 +394,7 @@ export class BattleRoyale {
   back() { // Android back button
     if ($('#brEnd.show')) return true;
     if (this.sim) { this.pause(!$('#brPause').classList.contains('show')); return true; }
-    if ($('#brGen.show')) { this.abort?.abort(); this.g.overlay('brGen', false); return true; }
+    if ($('#brGen.show')) { this.closeReport(); return true; }
     if ($('#brLobby.show')) { this.closeNet(); this.g.overlay('brLobby', false); return true; }
     if (this.g.screen === 'brSetup') { this.leave(); return true; }
     return false;
