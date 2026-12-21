@@ -3,8 +3,8 @@
 // servers cannot be reached. Output is a compact feature set in local metres around the centre
 // (x = east, z = south), which br_mapgen.js converts into a battlefield.
 //
-// Map data © OpenStreetMap contributors (ODbL). Names of real places are never shown in the game:
-// every location gets a fictional name.
+// Map data © OpenStreetMap contributors (ODbL). Landmarks get a fantasy name, and the real road,
+// area and landmark names are kept beside them so the battlefield still reads like the real map.
 
 import { makeRng } from './net.js';
 
@@ -42,6 +42,7 @@ function overpassQuery(b) {
   nwr["station"="subway"]${bb};
   node["shop"]${bb};
   node["natural"~"^(peak|hill)$"]${bb};
+  node["place"~"^(suburb|neighbourhood|quarter|village|town|hamlet|locality|city_block)$"]${bb};
   nwr["historic"~"^(monument|castle|fort|ruins|archaeological_site|memorial)$"]${bb};
 );
 out tags geom qt;`;
@@ -93,13 +94,17 @@ export function normalizeOsm(elements, center, sizeM) {
   const kx = mPerDegLon(center.lat), kz = M_PER_DEG_LAT;
   const P = (lat, lon) => [Math.round((lon - center.lon) * kx), Math.round(-(lat - center.lat) * kz)];
   const flat = (geom) => { const a = []; for (const g of geom) { const [x, z] = P(g.lat, g.lon); a.push(x, z); } return a; };
-  const out = { source: 'osm', center, sizeM, roads: [], rivers: [], areas: [], points: [] };
+  const out = { source: 'osm', center, sizeM, roads: [], rivers: [], areas: [], points: [], names: { roads: [], places: [] } };
+  const nm = (t) => { const n = t['name:en'] || t.name_en || t['name:latin'] || t.name; return n ? String(n).slice(0, 48) : ''; };
+  const roadNames = new Map();
   const lim = sizeM * 0.75;
   const inside = (x, z) => Math.abs(x) < lim && Math.abs(z) < lim;
   const centroid = (pts) => { let x = 0, z = 0; const n = pts.length / 2; for (let i = 0; i < pts.length; i += 2) { x += pts[i]; z += pts[i + 1]; } return [x / n, z / n]; };
   const span = (pts) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (let i = 0; i < pts.length; i += 2) { a = Math.min(a, pts[i]); b = Math.max(b, pts[i]); c = Math.min(c, pts[i + 1]); d = Math.max(d, pts[i + 1]); } return Math.max(b - a, d - c); };
   for (const el of elements) {
-    const t = el.tags || {}; const c = classify(t); if (!c) continue;
+    const t = el.tags || {};
+    if (t.place && el.type === 'node') { const n = nm(t); if (n) { const [x, z] = P(el.lat, el.lon); if (inside(x, z)) out.names.places.push({ n, x, z, k: t.place }); } continue; }
+    const c = classify(t); if (!c) continue;
     let pts = null;
     if (el.type === 'node') pts = P(el.lat, el.lon);
     else if (el.type === 'way' && el.geometry) pts = flat(el.geometry);
@@ -109,16 +114,41 @@ export function normalizeOsm(elements, center, sizeM) {
       continue;
     }
     if (!pts || pts.length < 2) continue;
-    if (c.type === 'road') { if (pts.length >= 4) out.roads.push({ cls: c.cls, pts, bridge: t.bridge && t.bridge !== 'no' ? 1 : 0, tunnel: t.tunnel && t.tunnel !== 'no' ? 1 : 0 }); }
+    if (c.type === 'road') {
+      if (pts.length >= 4 && !t._nameOnly) out.roads.push({ cls: c.cls, pts, bridge: t.bridge && t.bridge !== 'no' ? 1 : 0, tunnel: t.tunnel && t.tunnel !== 'no' ? 1 : 0 });
+      const n = nm(t); if (n && pts.length >= 4) (roadNames.get(n) || roadNames.set(n, { n, cls: c.cls, segs: [] }).get(n)).segs.push(pts);
+    }
     else if (c.type === 'river') { if (pts.length >= 4 && !(t.tunnel && t.tunnel !== 'no')) out.rivers.push({ w: c.w, pts }); }
     else if (c.type === 'area') { if (pts.length >= 6) out.areas.push({ cls: c.cls, ring: pts }); }
     else if (c.type === 'shop') { if (inside(pts[0], pts[1])) out.points.push({ cls: 'shop', x: pts[0], z: pts[1] }); }
     else if (c.type === 'poi') {
       const [x, z] = pts.length > 2 ? centroid(pts) : pts;
-      if (inside(x, z)) out.points.push({ cls: c.cls, x: Math.round(x), z: Math.round(z), size: pts.length > 2 ? Math.round(span(pts)) : 0 });
+      if (inside(x, z)) out.points.push({ cls: c.cls, x: Math.round(x), z: Math.round(z), size: pts.length > 2 ? Math.round(span(pts)) : 0, name: nm(t) || undefined });
     }
   }
+  out.names.roads = roadLabels(roadNames, lim);
+  out.names.places = dedupePlaces(out.names.places);
   return out;
+}
+
+// Road names: per name, its segments (simplified, inside the area), longest first, at most 260 names.
+function roadLabels(byName, lim) {
+  const rank = { highway: 3, arterial: 2, local: 1 }, out = [];
+  for (const r of byName.values()) {
+    const segs = []; let len = 0;
+    for (const pts of r.segs) {
+      const q = [];
+      for (let i = 0; i < pts.length; i += 2) { if (Math.abs(pts[i]) > lim || Math.abs(pts[i + 1]) > lim) continue; const k = q.length; if (k && Math.hypot(pts[i] - q[k - 2], pts[i + 1] - q[k - 1]) < 25 && i < pts.length - 2) continue; q.push(pts[i], pts[i + 1]); }
+      if (q.length >= 4) { segs.push(q); for (let i = 2; i < q.length; i += 2) len += Math.hypot(q[i] - q[i - 2], q[i + 1] - q[i - 1]); }
+    }
+    if (segs.length) out.push({ n: r.n, cls: r.cls, segs: segs.slice(0, 12), len: Math.round(len) });
+  }
+  return out.sort((a, b) => rank[b.cls] - rank[a.cls] || b.len - a.len).slice(0, 260);
+}
+function dedupePlaces(list) {
+  const out = [];
+  for (const p of list) if (!out.some((q) => q.n === p.n && Math.hypot(q.x - p.x, q.z - p.z) < 600)) out.push(p);
+  return out.slice(0, 80);
 }
 
 // ------------------------------------------------------------------ offline fallback
@@ -151,6 +181,15 @@ export function syntheticArea(center, sizeM, seed) {
   // Points
   const pt = (cls, n) => { for (let i = 0; i < n; i++) out.points.push({ cls, x: Math.round(rr(-h * 0.9, h * 0.9)), z: Math.round(rr(-h * 0.9, h * 0.9)), size: 0 }); };
   pt('railway', 2); pt('metro', 4); pt('hospital', 3); pt('school', 5); pt('fuel', 4); pt('stadium', 1); pt('hill', 3); pt('worship', 4);
+  // Generic street and sector names, so the offline land reads like a map too.
+  const rn = new Map(), give = (n, r) => rn.set(n, { n, cls: r.cls, segs: [r.pts] });
+  give('Ring Road', out.roads[0]);
+  ['Station Road', 'Market Road', 'Temple Street', 'College Road'].forEach((n, i) => give(n, out.roads[1 + i]));
+  ['Lake Road', 'Fort Road', 'Garden Avenue', 'Mill Road'].forEach((n, i) => give(n, out.roads[5 + i]));
+  for (let i = 9; i < out.roads.length && i < 45; i++) give(`Lane ${i - 8}`, out.roads[i]);
+  const places = [];
+  for (let i = 0; i < 9; i++) places.push({ n: `Sector ${i + 1}`, x: Math.round(-h + ((i % 3) + 0.5) * sizeM / 3 + rr(-200, 200)), z: Math.round(-h + (Math.floor(i / 3) + 0.5) * sizeM / 3 + rr(-200, 200)), k: 'suburb' });
+  out.names = { roads: roadLabels(rn, sizeM * 0.75), places };
   return out;
 }
 
@@ -188,7 +227,18 @@ export function unpackFeatures(s) { return typeof s === 'string' ? JSON.parse(s)
 const OMT_SHOP = /shop|store|grocery|bakery|butcher|clothes|clothing|supermarket|mall|marketplace|jewelry|books|hardware|furniture|electronics|mobile_phone|optician|pharmacy|chemist|convenience|kiosk|beauty|hairdresser|gift|toys|shoes|bag|florist/;
 function omtTags(layer, p) {
   const c = p.class || '', s = p.subclass || '';
+  const name = p.name_en || p['name:en'] || p['name:latin'] || p.name;
+  const t = omtBase(layer, p, c, s);
+  if (t && name) t.name = name;
+  return t;
+}
+function omtBase(layer, p, c, s) {
   switch (layer) {
+    case 'transportation_name': { // names only: these lines are not roads of their own
+      if (/^(rail|transit|ferry|path|track|aerialway|pier)$/.test(c)) return null;
+      return { highway: c === 'motorway' || c === 'trunk' ? c : /^(primary|secondary|tertiary)$/.test(c) ? c : 'residential', _nameOnly: 1 };
+    }
+    case 'place': return /^(suburb|neighbourhood|quarter|village|town|hamlet|locality|city_block|city)$/.test(c) ? { place: c } : null;
     case 'transportation': {
       if (/^(rail|transit|ferry|path|track|aerialway|pier|bridge)$/.test(c) || p.brunnel === 'ford') return null;
       const hw = c === 'motorway' || c === 'trunk' ? c : /^(primary|secondary|tertiary)$/.test(c) ? c : /^(minor|service|living_street|residential|unclassified|pedestrian)$/.test(c) ? 'residential' : null;
@@ -214,7 +264,7 @@ function omtTags(layer, p) {
   }
   return null;
 }
-export const TILE_LAYERS = ['transportation', 'waterway', 'water', 'park', 'landcover', 'landuse', 'poi', 'mountain_peak'];
+export const TILE_LAYERS = ['transportation', 'transportation_name', 'place', 'waterway', 'water', 'park', 'landcover', 'landuse', 'poi', 'mountain_peak'];
 export function elementsFromTiles(byLayer) {
   const out = [], seen = new Set(), g = (c) => c.map(([lon, lat]) => ({ lat, lon }));
   for (const layer in byLayer) for (const f of byLayer[layer]) {

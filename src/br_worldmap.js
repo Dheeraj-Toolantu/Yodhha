@@ -47,8 +47,22 @@ function gameMapStyle(map) {
     else if (src === 'transportation' && l.type === 'line' && !/rail|ferry|aerialway|path|track|pier/.test(id)) setP(map, id, 'line-color', /casing|outline/.test(id) ? PAL.casing : /motorway|trunk|primary|secondary/.test(id) ? PAL.roadMajor : PAL.road);
     else if (src === 'building' && l.type === 'fill') setP(map, id, 'fill-color', PAL.building);
     else if (src === 'building' && l.type === 'fill-extrusion') { setP(map, id, 'fill-extrusion-color', PAL.building3d); setP(map, id, 'fill-extrusion-opacity', 0.9); }
+    if (l.type === 'symbol' && l.layout?.['text-field']) clearLabel(map, l, src);
   }
   try { map.setSky({ 'sky-color': '#3d8df5', 'horizon-color': '#cfe9ff', 'fog-color': '#e6f4ff', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.35, 'atmosphere-blend': 0.6 }); } catch (e) { /* older renderer */ }
+}
+
+// Real names stay readable over the battlefield: dark text on a thick light halo, road names and
+// neighbourhoods from lower zooms so a 5 km square already shows them.
+function clearLabel(map, l, src) {
+  const id = l.id, place = src === 'place', road = src === 'transportation_name';
+  setP(map, id, 'text-halo-color', place ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,250,0.95)');
+  setP(map, id, 'text-halo-width', place ? 2.2 : 1.8); setP(map, id, 'text-halo-blur', 0.3);
+  setP(map, id, 'text-color', place ? '#1e1438' : road ? '#3b2a12' : '#2a2440');
+  try {
+    if (road) map.setLayerZoomRange(id, /minor|path|service/.test(id) ? 13.4 : 11.6, 24);
+    else if (place && /suburb|neighbourhood|quarter|village|town|other/.test(id)) map.setLayerZoomRange(id, Math.min(l.minzoom ?? 11, 11), l.maxzoom ?? 24);
+  } catch (e) { /* layer not found */ }
 }
 
 // square corners [lng, lat] for a centre and side in metres (NW, NE, SE, SW)
@@ -118,20 +132,41 @@ export class WorldMap {
     if (m.getSource('brField')) { m.getSource('brField').updateImage({ url, coordinates: q }); }
     else if (m.isStyleLoaded()) {
       m.addSource('brField', { type: 'image', url, coordinates: q });
-      const before = m.getLayer('brMask') ? 'brMask' : undefined;
-      m.addLayer({ id: 'brField', type: 'raster', source: 'brField', paint: { 'raster-opacity': bf.opacity ?? 0.82, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before);
+      m.addLayer({ id: 'brField', type: 'raster', source: 'brField', paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, this.fieldBefore());
+      this.fadeField(bf.opacity ?? this.defaultOpacity());
     }
     if (m.getSource('brZone')) m.getSource('brZone').setData(bf.zone);
     else if (m.isStyleLoaded()) { m.addSource('brZone', { type: 'geojson', data: bf.zone }); m.addLayer({ id: 'brZone', type: 'line', source: 'brZone', paint: { 'line-color': '#5ab8ff', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } }); }
     this.clearMarkers();
     for (const p of bf.pois) {
       const el = document.createElement('div'); el.className = 'brPin' + (p.big ? ' big' : '') + (p.neutral ? ' calm' : '') + (p.cat === 'ruins' ? ' minor' : '');
-      el.innerHTML = `<span>${POI_ICON[p.cat] || '✦'}</span><b></b>`; el.querySelector('b').textContent = p.name; el.title = p.fn;
+      el.innerHTML = `<span><em>${POI_ICON[p.cat] || '✦'}</em></span><b></b>`; el.querySelector('b').textContent = p.name; el.title = p.fn + (p.real ? ` · ${p.real}` : '');
+      if (p.real) { const r = document.createElement('i'); r.textContent = p.real; el.querySelector('b').append(r); }
+      el.style.animationDelay = (this.markers.length * 18) + 'ms';
       this.markers.push(new this.lib.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(m));
+    }
+    // Area names: the vector map labels them itself; over plain tiles or invented land add them here.
+    if (!this.vectorSource || bf.synthetic) for (const a of bf.places) {
+      const el = document.createElement('div'); el.className = 'brAreaTag'; el.textContent = a.n;
+      this.markers.push(new this.lib.Marker({ element: el, anchor: 'center' }).setLngLat([a.lon, a.lat]).addTo(m));
     }
     const c = squareCorners(bf.center, this.sizeM);
     m.fitBounds([c[3], c[1]], { padding: 30, pitch: 48, bearing: -12, duration: 1400 });
     this.tag.setLngLat(c[0]);
+  }
+  // The battlefield goes under the real roads, buildings and names (vector map), so the converted
+  // map still reads as the real one; over raster tiles (names baked in) it is kept lighter.
+  fieldBefore() {
+    const L = this.map.getStyle()?.layers || [];
+    const f = L.find((l) => l['source-layer'] === 'transportation' || l['source-layer'] === 'building' || l.type === 'symbol');
+    return f ? f.id : this.map.getLayer('brMask') ? 'brMask' : undefined;
+  }
+  defaultOpacity() { return this.vectorSource ? 0.78 : 0.5; }
+  fadeField(to) {
+    const m = this.map, t0 = performance.now(), D = 1100;
+    cancelAnimationFrame(this.fadeRaf);
+    const step = () => { const k = Math.min(1, (performance.now() - t0) / D); if (m.getLayer('brField')) m.setPaintProperty('brField', 'raster-opacity', to * k * k * (3 - 2 * k)); if (k < 1) this.fadeRaf = requestAnimationFrame(step); };
+    step();
   }
   setFieldOpacity(o) { if (this.bf) this.bf.opacity = o; if (this.map.getLayer('brField')) this.map.setPaintProperty('brField', 'raster-opacity', o); }
   clearMarkers() { this.markers.forEach((k) => k.remove()); this.markers = []; }
@@ -146,8 +181,9 @@ export class WorldMap {
 export function battlefieldOverlay(map, features, canvas, theme, FEATURE) {
   const c = features.center, sizeM = features.sizeM, k = sizeM / map.W;
   const ll = (x, z) => ({ lon: c.lon + (x * k) / mPerDegLon(c.lat), lat: c.lat - (z * k) / M_PER_DEG_LAT });
-  const pois = map.pois.map((p) => ({ ...ll(p.x, p.z), name: p.name, cat: p.cat, neutral: p.neutral, big: p.cat === 'stadium' || p.cat === 'railway' || p.cat === 'metro', fn: theme.names[p.cat] + (FEATURE[p.cat] ? ' · ' + FEATURE[p.cat].fn : '') }));
+  const pois = map.pois.map((p) => ({ ...ll(p.x, p.z), name: p.name, real: p.real || (p.near ? 'near ' + p.near : ''), cat: p.cat, neutral: p.neutral, big: p.cat === 'stadium' || p.cat === 'railway' || p.cat === 'metro', fn: theme.names[p.cat] + (FEATURE[p.cat] ? ' · ' + FEATURE[p.cat].fn : '') }));
   const z0 = map.zones[0], ring = [];
   for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2, p = ll(z0.x + Math.cos(a) * z0.r, z0.z + Math.sin(a) * z0.r); ring.push([p.lon, p.lat]); }
-  return { center: c, canvas, pois, zone: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] } };
+  const places = (map.labels?.places || []).map((p) => ({ ...ll(p.x, p.z), n: p.n }));
+  return { center: c, canvas, pois, places, synthetic: features.source === 'synthetic', zone: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] } };
 }

@@ -23,7 +23,7 @@ const PRESETS = [
 const HELP = `<b>Goal:</b> be the last warrior standing. Jump from the vimana, loot weapons, and stay inside the Maya barrier as it closes.<br>
 <b>Fighting (same as Quick fight):</b> WASD move · J light (press again to chain a 3-hit combo) · K heavy (light then heavy launches) · L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · U your warrior's Special · I Astra when the meter is full.<br><b>Battle royale extras:</b> mouse to look (click to lock), left/right click attack · F use / pick up · R swap weapon · Q relic power · H heal · M map.<br><b>Touch:</b> the Quick fight buttons in the same places, plus Use, Relic, Heal and Swap; drag the right side to look.<br>
 <b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
-<b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
+<b>Real map:</b> the top strip shows the real area and road you are on; street names float over nearby roads, and the minimap and big map (M) carry the real names.<br><b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
 export class BattleRoyale {
   constructor(game) {
@@ -53,7 +53,7 @@ export class BattleRoyale {
   updateCoords() { $('#brCoords').textContent = `${this.center.lat.toFixed(4)}°, ${this.center.lon.toFixed(4)}° · ${this.opts.areaKm} km × ${this.opts.areaKm} km`; }
   goTo(lat, lon) { this.center = { lat, lon }; this.closeReport(); this.wmap?.setCenter(this.center); this.updateCoords(); }
   // The report docks beside the map (the map stays visible); closing it frees the square again.
-  closeReport() { this.abort?.abort(); this.g.overlay('brGen', false); this.wmap?.unlock(); }
+  closeReport() { this.abort?.abort(); $('#brScan').classList.remove('on'); this.g.overlay('brGen', false); this.wmap?.unlock(); }
   bindSetup() {
     $('#brPreset').innerHTML = '<option value="">Famous places…</option>' + PRESETS.map((p, i) => `<option value="${i}">${p[0]}</option>`).join('');
     $('#brPreset').onchange = (e) => { const p = PRESETS[+e.target.value]; if (p) this.goTo(p[1], p[2]); e.target.value = ''; };
@@ -113,13 +113,13 @@ export class BattleRoyale {
   }
   renderRules() {
     const T = THEMES[this.opts.theme];
-    $('#brRules').innerHTML = `<p class="note" style="margin:6px 0">Untick a feature to leave it as plain land. Real names are never shown; every place gets a fictional ${esc(T.name.split(' ')[0])} name. Rules ${RULES_VERSION}.</p>` +
+    $('#brRules').innerHTML = `<p class="note" style="margin:6px 0">Untick a feature to leave it as plain land. Every landmark gets a ${esc(T.name.split(' ')[0])} name; real road and area names stay on the map. Rules ${RULES_VERSION}.</p>` +
       FEATURES.map((f) => `<label class="brRuleRow"><input type="checkbox" data-k="${f.key}" ${this.opts.enabled[f.key] !== false ? 'checked' : ''}><span><b>${esc(f.real)}</b> → <em>${esc(T.names[f.key])}</em><small>${esc(f.fn)}. ${esc(f.notes)}</small></span></label>`).join('');
     $('#brRules').querySelectorAll('input').forEach((c) => (c.onchange = () => { this.opts.enabled[c.dataset.k] = c.checked; }));
   }
   updateHostNote() {
     const n = this.net, note = $('#brSetupNote');
-    const base = 'Map data © OpenStreetMap contributors. Real place names are never shown in the game.';
+    const base = 'Map data © OpenStreetMap contributors.';
     if (n?.isHost) note.innerHTML = `<b style="color:var(--gold)">Hosting room ${esc(n.code)}</b> · ${n.lobby.length} in the room. Generate a battlefield, then start it for everyone.<br>${base}`;
     else note.textContent = base;
     $('#brHost').hidden = $('#brJoin').closest('label').hidden = !!n;
@@ -129,6 +129,7 @@ export class BattleRoyale {
   async generate(seed, features) {
     this.abort?.abort(); const ac = this.abort = new AbortController();
     $('#brGen').classList.toggle('docked', !!this.wmap); this.g.overlay('brGen', true);
+    $('#brScan').classList.toggle('on', !!this.wmap);
     $('#brGenTitle').textContent = 'Forging the battlefield…'; $('#brGenBody').innerHTML = ''; $('#brGenBtns').innerHTML = '<button class="btn" id="brGenCancel">Cancel</button>';
     $('#brGenCancel').onclick = () => this.closeReport();
     const status = (s, k) => { $('#brGenStatus').textContent = s; if (k != null) $('#brGenBar').style.width = k * 100 + '%'; };
@@ -151,19 +152,21 @@ export class BattleRoyale {
     } catch (e) {
       if (ac.signal.aborted) return;
       console.error(e);
+      $('#brScan').classList.remove('on');
       status('Something went wrong while building the battlefield: ' + e.message, 1);
       $('#brGenBtns').innerHTML = '<button class="btn" id="brGenClose">Back</button>'; $('#brGenClose').onclick = () => this.closeReport();
     }
   }
   qName() { const q = this.g.quality(); return q.detail >= 2 ? 'high' : q.detail === 1 ? 'medium' : 'low'; }
   showReport(map) {
+    $('#brScan').classList.remove('on');
     const R = map.report, T = THEMES[map.theme], ok = R.status !== 'rejected';
     $('#brGenTitle').textContent = ok ? (R.status === 'pass' ? 'Battlefield ready' : 'Battlefield ready (repaired)') : 'Battlefield rejected';
     const counts = {}; for (const p of map.pois) counts[p.cat] = (counts[p.cat] || 0) + 1;
     const conv = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span><b>${n}×</b> ${esc(T.names[k] || k)}<br><small style="color:var(--dim)">${esc(FEATURE[k]?.real || 'Empty quarters')}</small></span>`).join('');
     const extra = [`<span><b>${map.bridges.length}</b> ${esc(T.names.bridge)}s</span>`, `<span><b>${map.tunnels.length}</b> vault tunnels</span>`, `<span><b>${map.loot.length}</b> loot spots · table ${esc(LOOT_TABLES.version)}</span>`, `<span><b>${map.spawns.length}</b> landing spots</span>`].join('');
     const restyle = this.net && !this.net.isHost ? '' : `<div class="brThemeRow" id="brRestyle" aria-label="Restyle the battlefield">${this.themeCards(map.theme, true)}</div>`;
-    $('#brGenBody').innerHTML = `<p class="note" style="margin:4px 0 0"><b style="color:var(--gold)">${esc(T.name)}</b> · ${esc(T.blurb || '')}</p>${restyle}${this.wmap ? `<label class="brBlend">Real map <input type="range" id="brBlend" min="0" max="1" step="0.05" value="0.82"> Battlefield</label>` : '<canvas id="brPreview" width="300" height="300" aria-label="Battlefield preview"></canvas>'}
+    $('#brGenBody').innerHTML = `<p class="note" style="margin:4px 0 0"><b style="color:var(--gold)">${esc(T.name)}</b> · ${esc(T.blurb || '')}</p>${restyle}${this.wmap ? `<label class="brBlend">Real map <input type="range" id="brBlend" min="0" max="1" step="0.05" value="${this.wmap.defaultOpacity()}"> Battlefield</label>` : '<canvas id="brPreview" width="300" height="300" aria-label="Battlefield preview"></canvas>'}
       <h3 style="font-family:Rajdhani;color:var(--gold);margin:8px 0 2px">Conversion</h3><div class="brConv">${conv}${extra}</div>
       <h3 style="font-family:Rajdhani;color:var(--gold);margin:8px 0 2px">Validation (§10.3)</h3>
       <div class="brChecks">${R.checks.map((c) => `<div class="${c.status}"><b>${c.status}</b><span>${esc(c.label)}<small>${esc(c.detail)}</small></span></div>`).join('')}</div>

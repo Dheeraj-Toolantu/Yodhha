@@ -378,6 +378,104 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 #brTouch .tb[data-act=light]{border-color:var(--gold)}
 .brPop{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:45;display:none}.brPop.show{display:block}
 #brLore,#brTrade{width:min(440px,90vw)}
+/* ---- Rann Bhoomi skin: the AR kite game's look (deep violet-blue, glass cards, gold 3D pill buttons) ---- */
+#brSetup,#brGen,#brLobby,#brPause,#brEnd,#brHud,#brMapBig,#brTouch,.brPop,#brLabels{--rb0:#0c0430;--rb1:#1a0b4b;--rb2:#2a1170;--rbCard:rgba(255,255,255,.07);--rbB:rgba(160,140,255,.35);--rbGold:#ffcc1a;--rbGold2:#ff9f0a;--rbBlue:#2f80ff;--rbPurple:#7b2ff7;--rbPink:#ff2d95;--rbMuted:#b9b2e6;--gold:#ffcc1a;--dim:#b9b2e6}
+#brSetup,#brGen .panel,#brLobby .panel,#brPause .panel,#brEnd .panel{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif}
+.rbTitle{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-weight:900;font-style:italic;letter-spacing:-.5px;line-height:.95;background:linear-gradient(180deg,#fff 10%,#ffe066 55%,#ff9f0a);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 0 rgba(80,20,160,.9))}
+.brSide{background:radial-gradient(700px 400px at 0% -10%,rgba(123,47,247,.5),transparent 60%),radial-gradient(600px 400px at 120% 20%,rgba(47,128,255,.4),transparent 60%),linear-gradient(180deg,var(--rb1),var(--rb0));border-left:1.5px solid var(--rbB);gap:10px;box-shadow:-10px 0 40px rgba(0,0,0,.45)}
+.brSide h2{font-size:clamp(32px,4vw,46px);margin:2px 0}
+.brSide h3,.rbSec{display:flex;align-items:center;gap:8px;font:900 12px/1 system-ui,sans-serif!important;letter-spacing:.14em!important;color:var(--rbGold)!important;text-transform:uppercase;margin:8px 0 0!important}
+.brSide h3::after,.rbSec::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(255,204,26,.5),transparent)}
+.brSide .note,#brGen .note,#brLobby .note{color:var(--rbMuted)}
+.brSide .set{border-bottom:0;background:var(--rbCard);border:1px solid var(--rbB);border-radius:14px;padding:6px 10px;font-weight:600}
+.brSide .set select{background:rgba(0,0,0,.35);border:1.5px solid rgba(255,255,255,.25);border-radius:12px;color:#fff}
+#brSetup .btn,#brGen .btn,#brLobby .btn,#brPause .btn,#brEnd .btn,.brPop .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 20px;border-radius:999px;border:0;font-weight:800;font-size:16px;color:#fff;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);transition:transform .08s,filter .15s}
+#brSetup .btn:hover,#brGen .btn:hover,#brLobby .btn:hover,#brPause .btn:hover,#brEnd .btn:hover{filter:brightness(1.12)}
+#brSetup .btn:active,#brGen .btn:active,#brLobby .btn:active,#brPause .btn:active,#brEnd .btn:active{transform:translateY(2px)}
+#brSetup .btn.main,#brGen .btn.main,#brLobby .btn.main,#brPause .btn.main,#brEnd .btn.main{background:linear-gradient(180deg,#ffe066,var(--rbGold2));color:#3a1d00;box-shadow:0 4px 0 #b35c00,0 8px 24px rgba(255,159,10,.35);font-size:18px;padding:13px 24px}
+#brHost,#brJoin,#brGRe,#brCopy{background:linear-gradient(180deg,#5aa2ff,#2463eb)!important;box-shadow:0 4px 0 #173f9b,0 8px 20px rgba(47,128,255,.3)!important}
+#brGArea,#brLobbyLeave{background:linear-gradient(180deg,#9b5cff,#6223e0)!important;box-shadow:0 4px 0 #3a138c,0 8px 20px rgba(123,47,247,.3)!important}
+#brBack{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.1);border:0;font-size:0;color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.3)}#brBack::before{content:'‹';font-size:28px;font-weight:900;line-height:36px}
+.brPicks{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.brPicks button{padding:10px 4px;border-radius:14px;border:1.5px solid rgba(255,255,255,.18);background:linear-gradient(120deg,rgba(255,255,255,.1),rgba(255,255,255,.03));font-weight:800;font-size:14px;color:#fff}
+.brPicks button.on{border-color:var(--rbGold);background:rgba(255,204,26,.18);color:#ffe066;box-shadow:0 0 0 2px rgba(255,204,26,.25),0 6px 18px rgba(255,159,10,.2)}
+.brTheme{border-radius:16px;border-width:2px;font:900 14px/1.1 system-ui,sans-serif;letter-spacing:0;text-transform:uppercase;font-style:italic;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.brTheme small{text-transform:none;font-style:normal;font-weight:600}
+.brTheme.on{border-color:var(--rbGold);box-shadow:0 0 0 3px rgba(255,204,26,.3),0 8px 22px rgba(255,159,10,.3)}
+details.brRules{background:var(--rbCard);border:1px solid var(--rbB);border-radius:14px;padding:8px 12px}
+details.brRules summary{color:#fff;font-weight:800}
+.brRuleRow em{color:#ffe066}
+#brJoinCode{background:rgba(0,0,0,.3);border:1.5px solid rgba(255,255,255,.25);border-radius:999px;padding:9px 14px;color:#fff;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+/* map tools */
+.brTools input,.brTools select,.brTools .btn{background:rgba(15,10,60,.78)!important;border:1px solid rgba(255,255,255,.22)!important;border-radius:999px!important;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.3)!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.brTools input{padding:9px 16px!important}.brTools .btn{padding:9px 16px!important;font-weight:800!important;font-size:14px!important}
+#brSearchBtn{background:linear-gradient(180deg,#ffe066,#ff9f0a)!important;color:#3a1d00!important;border:0!important;box-shadow:0 3px 0 #b35c00!important}
+#brResults{top:52px;border-radius:16px;background:rgba(15,10,60,.95);border:1px solid var(--rbB);backdrop-filter:blur(8px)}
+#brResults button{padding:10px 14px;color:#fff}#brResults button:hover{background:rgba(123,47,247,.35)}
+.brCoords{background:rgba(15,10,60,.75);border-radius:999px;padding:5px 12px;color:#dcd6ff;font-weight:700;backdrop-filter:blur(6px)}
+.brSqTag{font:900 15px system-ui,sans-serif;font-style:italic;color:#ffe066;text-shadow:0 2px 0 rgba(80,20,160,.9),0 0 10px rgba(0,0,0,.6)}
+/* pins: the kite game's teardrop pins */
+.brPin>span,.brPin>b{animation:rbDrop .45s cubic-bezier(.2,1.6,.4,1) both;animation-delay:inherit}
+@keyframes rbDrop{from{opacity:0;translate:0 -26px;scale:.6}to{opacity:1;translate:0 0;scale:1}}
+.brPin span{width:32px;height:32px;line-height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:linear-gradient(180deg,#9b5cff,#6223e0);border:2px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.4);display:grid;place-items:center;font-size:16px}
+.brPin span em{transform:rotate(45deg);font-style:normal;display:block;line-height:1}
+.brPin.big span{width:40px;height:40px;background:linear-gradient(180deg,#ffe066,#ff9f0a);border-color:#fff;font-size:20px}
+.brPin.calm span{background:linear-gradient(180deg,#34d399,#059669)}
+.brPin.minor span{width:22px;height:22px;font-size:11px;background:linear-gradient(180deg,#8a84a8,#4a4468);opacity:.9}
+.brPin b{margin-top:6px;padding:2px 8px;border-radius:999px;background:rgba(15,10,60,.82);border:1px solid rgba(255,255,255,.2);font:800 11px system-ui,sans-serif;color:#fff;text-shadow:none;text-align:center;line-height:1.2}
+.brPin b i{display:block;font-style:normal;font-weight:600;font-size:10px;color:#ffe066}
+#brWorldMap .maplibregl-ctrl-group{border-radius:14px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+/* conversion overlay */
+.rbScan{position:absolute;inset:0;z-index:500;pointer-events:none;overflow:hidden;display:none}
+.rbScan.on{display:block}
+.rbScan::before{content:'';position:absolute;left:0;right:0;height:38%;top:-40%;background:linear-gradient(180deg,transparent,rgba(123,47,247,.0) 30%,rgba(255,204,26,.28) 90%,rgba(255,240,180,.85) 99%,transparent);animation:rbScan 1.6s linear infinite}
+.rbScan::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.04) 0 2px,transparent 2px 6px)}
+@keyframes rbScan{to{top:100%}}
+.rbScan b{position:absolute;left:50%;top:16px;transform:translateX(-50%) rotate(-2deg);padding:9px 20px;border-radius:14px;font:900 17px system-ui,sans-serif;font-style:italic;color:#fff;background:linear-gradient(90deg,#7b2ff7,#ff2d95);box-shadow:0 6px 30px rgba(255,45,149,.5);white-space:nowrap}
+/* report / overlays */
+#brGen .panel,#brLobby .panel,#brPause .panel,#brEnd .panel,.brPop.panel{background:radial-gradient(600px 300px at 10% -10%,rgba(123,47,247,.45),transparent 60%),radial-gradient(500px 300px at 110% 0%,rgba(47,128,255,.35),transparent 60%),linear-gradient(180deg,#1a0b4b,#0c0430);border:1.5px solid var(--rbB);border-radius:22px;box-shadow:0 20px 60px rgba(0,0,0,.55)}
+#brGen.docked .panel{border-radius:22px 0 0 22px;border-right:0}
+#brGen h2,#brLobby h2,#brPause h2,#brEnd h2,#brEnd .res-h{font-weight:900;font-style:italic;letter-spacing:-.5px;background:linear-gradient(180deg,#fff 10%,#ffe066 55%,#ff9f0a);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 0 rgba(80,20,160,.9));font-family:system-ui,sans-serif}
+#brGen h3{font:900 12px system-ui,sans-serif!important;letter-spacing:.14em;text-transform:uppercase;color:var(--rbGold)!important}
+.brProg{height:10px;border-radius:999px;background:rgba(255,255,255,.15)}.brProg i{background:linear-gradient(90deg,#ffcc1a,#ff9f0a);border-radius:999px}
+.brConv span{background:var(--rbCard);border:1px solid rgba(160,140,255,.25);border-radius:12px;padding:7px 10px}.brConv b{color:#ffe066}
+.brChecks div{background:var(--rbCard);border-radius:12px;border:1px solid rgba(160,140,255,.2)}
+.brChecks .pass b{color:#22c55e}.brChecks .repaired b{color:#ffcc1a}.brChecks .fail b{color:#ef4444}
+.brBlend{background:var(--rbCard);border:1px solid var(--rbB);border-radius:999px;padding:6px 14px}.brBlend input{accent-color:#ffcc1a}
+/* HUD */
+.brStat{font-family:system-ui,sans-serif;font-weight:900;font-size:19px}
+.brStat span,#brZone,#brMapBtn,#brPauseBtn,#brBag,#brFeed div,#brToast div{background:rgba(15,10,60,.72)!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:999px!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.brStat span{padding:3px 12px}
+#brZone{padding:4px 12px;color:#cfe3ff;font-weight:800}
+#brZone.warn{background:linear-gradient(90deg,#ef4444,#f97316)!important}
+#brPauseBtn,#brMapBtn{padding:5px 14px;font-weight:800}
+#brToast div{border-left:0!important;padding:5px 12px}
+#brMini{border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 3px rgba(123,47,247,.6),0 8px 24px rgba(0,0,0,.5)}
+#brHp{height:14px;border-radius:999px;background:rgba(255,255,255,.15);border:1.5px solid rgba(255,255,255,.35)}
+#brHp i{background:linear-gradient(90deg,#22c55e,#a3e635);border-radius:999px}#brHp.low i{background:linear-gradient(90deg,#ef4444,#f97316)}
+#brSt,#brAstra{height:7px;border-radius:999px;background:rgba(255,255,255,.15)}
+#brSt i{background:linear-gradient(90deg,#2f80ff,#5ad1ff);border-radius:999px}
+#brAstra{border:0}#brAstra i{background:linear-gradient(90deg,#7b2ff7,#ff2d95,#ffcc1a);border-radius:999px}
+#brSkills kbd{border-radius:999px;background:rgba(255,204,26,.2);border-color:rgba(255,204,26,.6)}
+.brSlot{border-radius:14px;background:rgba(15,10,60,.75);backdrop-filter:blur(6px)}
+#brPrompt{background:rgba(15,10,60,.82);border:1px solid rgba(255,255,255,.25);border-radius:16px;padding:9px 18px;font-weight:700}
+#brPrompt kbd{border-radius:999px;background:linear-gradient(180deg,#ffe066,#ff9f0a);color:#3a1d00;border:0;font-weight:900}
+#brCombo,#brCombo b,.brSay,#brPlace b{font-family:system-ui,sans-serif;font-weight:900;font-style:italic}
+#brPlace b{background:linear-gradient(180deg,#fff 10%,#ffe066 55%,#ff9f0a);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(0 3px 0 rgba(80,20,160,.9))}
+#brLoc{position:absolute;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 38px);transform:translateX(-50%);display:flex;gap:6px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:calc(100vw - 420px);flex-wrap:wrap;justify-content:center}
+#brLoc.on{opacity:1}
+#brLoc span{padding:4px 12px;border-radius:999px;background:rgba(15,10,60,.72);border:1px solid rgba(255,255,255,.22);font:800 13px system-ui,sans-serif;white-space:nowrap;backdrop-filter:blur(6px)}
+#brLoc span.poi{background:linear-gradient(90deg,rgba(123,47,247,.85),rgba(255,45,149,.75))}#brLoc small{font-weight:600;color:#ffe066}
+#brArea{position:absolute;left:50%;top:24%;transform:translate(-50%,-50%) rotate(-3deg);padding:10px 26px;border-radius:14px;font:900 clamp(20px,3vw,30px) system-ui,sans-serif;font-style:italic;text-transform:uppercase;background:linear-gradient(90deg,#7b2ff7,#ff2d95);box-shadow:0 6px 30px rgba(255,45,149,.5);white-space:nowrap;opacity:0;pointer-events:none;text-align:center}
+#brArea small{display:block;font-size:12px;letter-spacing:.2em;opacity:.85}
+#brArea.on{animation:rbArea 3.4s ease-out forwards}
+@keyframes rbArea{0%{opacity:0;transform:translate(-50%,-50%) rotate(-3deg) scale(1.4)}10%{opacity:1;transform:translate(-50%,-50%) rotate(-3deg) scale(1)}78%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%) rotate(-3deg)}}
+#brMapBig{background:rgba(6,2,30,.78);backdrop-filter:blur(6px)}#brMapBig canvas{border-radius:20px;border:2px solid var(--rbB);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#brTouch .tb{border-radius:50%}
+.brAreaTag{font:900 15px system-ui,sans-serif;font-style:italic;letter-spacing:.08em;text-transform:uppercase;color:#fff;text-shadow:0 2px 0 rgba(80,20,160,.9),0 0 8px rgba(0,0,0,.7);pointer-events:none;white-space:nowrap}
+.brRoadTag{position:absolute;transform:translate(-50%,-50%);padding:3px 11px 3px 9px;border-radius:999px;background:rgba(255,255,255,.92);color:#2a2440;font:800 12px system-ui,sans-serif;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.35);pointer-events:none}
+.brRoadTag::before{content:'🛣️ ';font-size:11px}.brRoadTag.highway{background:linear-gradient(180deg,#ffe066,#ff9f0a);color:#3a1d00}.brRoadTag.arterial{background:#fff8e1}
+@media (max-width:900px){#brLoc{max-width:calc(100vw - 200px)}#brLoc span{font-size:11px;padding:3px 9px}}
 #brEnd .res-h{color:var(--gold)}
 @media (max-width:1100px) and (pointer:fine){#brBottom{left:max(12px,env(safe-area-inset-left));transform:none;width:min(380px,36vw)}}
 @media (max-height:440px){.brSlot{width:70px}.brSlot .ic{width:20px;height:20px}#brBottom{width:min(360px,40vw)}.brSide{gap:4px}.brSide h2{font-size:24px}#brToast{top:calc(max(8px,env(safe-area-inset-top)) + 70px)}}
@@ -526,7 +624,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 
 <section id="brSetup" class="screen"><div class="brWrap">
   <div class="brMapPane">
-    <div id="brWorldMap"></div>
+    <div id="brWorldMap"></div><div class="rbScan" id="brScan"><b>Converting the real map into Rann Bhoomi…</b></div>
     <div class="brTools">
       <input id="brSearch" placeholder="Search a city, area or landmark" autocomplete="off" enterkeyhint="search">
       <button class="btn" id="brSearchBtn">Search</button>
@@ -538,7 +636,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
   </div>
   <div class="brSide">
     <div class="top"><button class="back" id="brBack">Back</button></div>
-    <h2>Rann Bhoomi</h2>
+    <h2 class="rbTitle">RANN BHOOMI</h2>
     <p class="note" style="margin:0">Move the map so the gold square covers the 5 km area you want. Smart battle conversion turns its roads, stations, parks, rivers and hills into a fantasy battlefield for up to 24 warriors.</p>
     <h3 style="font-family:Rajdhani;font-size:14px;letter-spacing:.12em;color:var(--gold);margin-top:6px">YOUR WARRIOR</h3>
     <div class="brPicks" id="brPicks"></div>
@@ -553,7 +651,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
     <h3 style="font-family:Rajdhani;font-size:14px;letter-spacing:.12em;color:var(--gold);margin-top:4px">PLAY WITH FRIENDS</h3>
     <div class="row" style="justify-content:flex-start;margin-top:0"><button class="btn" id="brHost">Host a room</button></div>
     <label class="olRow" style="margin:2px 0">Join with code <input id="brJoinCode" placeholder="ABC12" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn" id="brJoin">Join</button></label>
-    <p class="note" id="brSetupNote">Map data © OpenStreetMap contributors. Real place names are never shown in the game.</p>
+    <p class="note" id="brSetupNote">Map data © OpenStreetMap contributors.</p>
   </div>
 </div></section>
 
@@ -577,6 +675,7 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
   <div class="tl"><div class="brStat"><span title="Warriors alive">👥 <b id="brAlive">0</b></span><span title="Your defeats">⚔ <b id="brKills">0</b></span></div><div id="brZone"></div></div>
   <button id="brPauseBtn">Menu</button>
   <div id="brMiniWrap"><canvas id="brMini" width="180" height="180"></canvas><button id="brMapBtn">Map (M)</button><div id="brFeed"></div></div>
+  <div id="brLoc" aria-live="polite"></div><div id="brArea"></div>
   <div id="brToast"></div>
   <div id="brHint"></div>
   <div id="brPlace"></div>

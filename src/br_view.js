@@ -438,6 +438,7 @@ export class BRView {
     $('#brAlive').textContent = alive; $('#brKills').textContent = P.kills;
     const Zn = sim.zone, tm = Math.ceil(sim.zoneTimer());
     $('#brZone').textContent = sim.phase === 'plane' && Zn.stage === 0 ? (P.state === 'plane' ? 'Jump from the vimana!' : 'The Maya barrier gathers…') : Zn.phase === 'final' ? 'Last stand' : Zn.phase === 'wait' ? `Barrier closes in ${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}` : `Barrier closing · ${tm}s`;
+    this.whereT = (this.whereT || 0) - dt; if (this.whereT <= 0) { this.whereT = 0.4; this.updateWhere(); }
     const outside = P.alive && P.state === 'ground' && !sim.inZone(P.x, P.z);
     $('#brZone').classList.toggle('warn', outside);
     $('#brOut').classList.toggle('on', outside);
@@ -499,6 +500,10 @@ export class BRView {
       out.push(`<div class="brTag${p.boss ? ' boss' : ''}" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%"><span>${esc(p.name)}</span><i><b style="width:${p.hp / p.maxHp * 100}%"></b></i></div>`);
     }
     for (const sy of this.sayings || []) { if (sy.t <= 0 || !sy.p.alive) continue; const p = sy.p; const v = V.set(p.x, this.map.ground(p.x, p.z) + 3.1 + (1.4 - sy.t) * 0.6, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push(`<div class="brSay" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%;opacity:${Math.min(1, sy.t * 2)}">${esc(sy.text)}</div>`); }
+    if (c.state === 'ground') for (const r of this.roadTags || []) {
+      const v = V.set(r.x, this.map.ground(r.x, r.z) + 1.2, r.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
+      out.push(`<div class="brRoadTag ${r.cls}" style="left:${((v.x + 1) / 2 * 100).toFixed(1)}%;top:${((1 - v.y) / 2 * 100).toFixed(1)}%">${esc(r.n)}</div>`);
+    }
     const h = out.join(''); if (h !== this.lastLabels) { box.innerHTML = h; this.lastLabels = h; }
   }
   mapXY(x, z, s, cx, cz, size) { return [(x - cx) * s + size / 2, (z - cz) * s + size / 2]; }
@@ -513,13 +518,88 @@ export class BRView {
     if (L && (L.reveal > 0 || L.perks.sense)) for (const o of sim.players) { if (o === L || !o.alive || o.state !== 'ground') continue; const d = Math.hypot(o.x - L.x, o.z - L.z); if (L.reveal > 0 ? d < 260 : d < 100 && !o.inForest) { [x, y] = P(o.x, o.z); g.fillStyle = o.boss ? '#b040ff' : '#ff4040'; g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); } }
     if (L) { const me = L.state === 'plane' ? sim.planePos() : L; [x, y] = P(me.x, me.z); g.save(); g.translate(x, y); g.rotate(-this.camYaw); g.fillStyle = '#3ab0ff'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, 7); g.lineTo(5, -5); g.lineTo(0, -2); g.lineTo(-5, -5); g.closePath(); g.fill(); g.stroke(); g.restore(); }
   }
+  // Real road and area names on a map canvas, with halos, along the roads, without overlaps.
+  drawLabels(g, s, cx, cz, size, big) {
+    const Lb = this.map.labels; if (!Lb) return;
+    const P = (x, z) => this.mapXY(x, z, s, cx, cz, size), boxes = [], px = size / (big ? 1 : 1);
+    const free = (x, y, w, h) => { for (const b of boxes) if (Math.abs(b[0] - x) * 2 < b[2] + w && Math.abs(b[1] - y) * 2 < b[3] + h) return false; boxes.push([x, y, w, h]); return true; };
+    const dpr = big ? Math.min(2, devicePixelRatio) : 1;
+    g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    // areas first (they matter most), then roads by importance
+    const af = Math.round((big ? 15 : 11) * dpr);
+    g.font = `800 ${af}px Rajdhani, system-ui, sans-serif`;
+    for (const pl of Lb.places) {
+      const [x, y] = P(pl.x, pl.z); if (x < -40 || y < -20 || x > size + 40 || y > size + 20) continue;
+      const t = pl.n.toUpperCase(), w = g.measureText(t).width + 8 * dpr; if (!free(x, y, w, af * 1.4)) continue;
+      g.lineWidth = 4 * dpr; g.strokeStyle = 'rgba(20,10,40,0.85)'; g.strokeText(t, x, y); g.fillStyle = '#fff6dc'; g.fillText(t, x, y);
+    }
+    const rf = Math.round((big ? 13.5 : 9.5) * dpr);
+    g.font = `600 ${rf}px system-ui, sans-serif`;
+    for (const r of Lb.roads) {
+      if (!big && r.cls === 'local' && s < 0.5) continue;
+      const wc = (r._w ||= {}), w = wc[g.font] ??= g.measureText(r.n).width;
+      for (const seg of r.segs) {
+        // longest straight-ish run of the segment that fits the text
+        let best = null;
+        for (let i = 2; i < seg.length; i += 2) {
+          const [x1, y1] = P(seg[i - 2], seg[i - 1]), [x2, y2] = P(seg[i], seg[i + 1]), L = Math.hypot(x2 - x1, y2 - y1);
+          if (L > w + 6 && (!best || L > best[4])) best = [x1, y1, x2, y2, L];
+        }
+        if (!best) continue;
+        const [x1, y1, x2, y2] = best, mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+        if (mx < 0 || my < 0 || mx > size || my > size) continue;
+        let a = Math.atan2(y2 - y1, x2 - x1); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI;
+        const bw = Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * rf, bh = Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * rf;
+        if (!free(mx, my, bw, bh)) continue;
+        g.save(); g.translate(mx, my); g.rotate(a);
+        g.lineWidth = 3 * dpr; g.strokeStyle = 'rgba(255,255,255,0.92)'; g.strokeText(r.n, 0, 0);
+        g.fillStyle = r.cls === 'highway' ? '#7a3a00' : r.cls === 'arterial' ? '#3a2a14' : '#4a4a4a'; g.fillText(r.n, 0, 0);
+        g.restore();
+        break; // one label per road
+      }
+    }
+    g.restore();
+  }
+  // Where am I: nearest named road and real area (for the location strip).
+  whereIs(x, z) {
+    const Lb = this.map.labels; if (!Lb) return {};
+    let road = null, rd = 14, area = null, ad = 1e9; const near = [];
+    for (const r of Lb.roads) {
+      let bd = 70, bp = null;
+      for (const seg of r.segs) for (let i = 2; i < seg.length; i += 2) {
+        const ax = seg[i - 2], az = seg[i - 1], bx = seg[i], bz = seg[i + 1], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+        if (d < rd) { rd = d; road = r.n; }
+        if (d < bd) { bd = d; bp = [px, pz]; }
+      }
+      if (bp) near.push({ n: r.n, cls: r.cls, x: bp[0], z: bp[1], d: bd });
+    }
+    this.roadTags = near.filter((r) => r.d > 7).sort((a, b) => a.d - b.d).slice(0, 4);
+    for (const p of Lb.places) { const d = Math.hypot(p.x - x, p.z - z); if (d < ad && d < 420) { ad = d; area = p.n; } }
+    let poi = null; for (const p of this.map.pois) if (Math.hypot(p.x - x, p.z - z) < p.r * 1.4) { poi = p; break; }
+    return { road, area, poi };
+  }
+  updateWhere() {
+    const P = this.focus(); if (!P || P.state === 'plane') { $('#brLoc').classList.remove('on'); return; }
+    const w = this.whereIs(P.x, P.z);
+    const parts = [];
+    if (w.area) parts.push(`<span>📍 ${esc(w.area)}</span>`);
+    if (w.road) parts.push(`<span>🛣️ ${esc(w.road)}</span>`);
+    if (w.poi) parts.push(`<span class="poi">${esc(w.poi.name)}${w.poi.real ? ` <small>${esc(w.poi.real)}</small>` : ''}</span>`);
+    const html = parts.join('');
+    if (html !== this.locHtml) { this.locHtml = html; $('#brLoc').innerHTML = html; $('#brLoc').classList.toggle('on', !!html); }
+    if (w.area && w.area !== this.lastArea && P.state === 'ground') {
+      this.lastArea = w.area; const b = $('#brArea');
+      b.innerHTML = `<small>Entering</small>${esc(w.area)}`; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
+    }
+  }
   drawMini() {
     const g = this.mm, size = g.canvas.width, src = this.world.groundCanvas, sim = this.sim, L = this.focus();
     const me = L.state === 'plane' ? sim.planePos() : L;
     const view = L.state === 'plane' || L.state === 'fall' ? 700 : 260, s = size / view, k = src.width / this.map.W;
     g.fillStyle = '#223'; g.fillRect(0, 0, size, size);
     g.drawImage(src, (me.x - view / 2 + this.map.W / 2) * k, (me.z - view / 2 + this.map.W / 2) * k, view * k, view * k, 0, 0, size, size);
-    // outside the barrier tinted
+    if (L.state === 'ground') this.drawLabels(g, s, me.x, me.z, size, false);
     this.drawZoneAndMarks(g, s, me.x, me.z, size);
   }
   toggleMap(on) {
@@ -529,12 +609,16 @@ export class BRView {
   drawBig() {
     const g = this.bigCtx, size = g.canvas.width, src = this.world.groundCanvas, W = this.map.W, s = size / W;
     g.drawImage(src, 0, 0, size, size);
-    g.textAlign = 'center'; g.font = `600 ${Math.round(size / 70)}px Rajdhani, sans-serif`;
+    this.drawLabels(g, s, 0, 0, size, true);
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = `700 ${Math.round(size / 70)}px Rajdhani, sans-serif`;
     const col = { railway: '#ffcf6a', metro: '#6ac8ff', hospital: '#7affb0', school: '#ffe08a', fuel: '#ff8a3a', stadium: '#ff6a6a', hill: '#e0c090', worship: '#c8f0c8', park: '#9fe07a', commercial: '#ffd27a', industrial: '#c0b0a0', water: '#7fd0ff', ruins: '#d8c8b0' };
     for (const p of this.map.pois) {
       const [x, y] = this.mapXY(p.x, p.z, s, 0, 0, size);
       g.fillStyle = col[p.cat] || '#fff'; g.beginPath(); g.arc(x, y, size / 220, 0, 7); g.fill();
-      if (['railway', 'metro', 'stadium', 'hill', 'commercial', 'industrial', 'school', 'hospital', 'fuel', 'worship'].includes(p.cat)) { g.fillStyle = 'rgba(0,0,0,.65)'; g.fillText(p.name, x + 1, y - size / 140 + 1); g.fillStyle = col[p.cat]; g.fillText(p.name, x, y - size / 140); }
+      if (['railway', 'metro', 'stadium', 'hill', 'commercial', 'industrial', 'school', 'hospital', 'fuel', 'worship'].includes(p.cat)) {
+        const y0 = y - size / 140; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(10,5,20,.8)'; g.strokeText(p.name, x, y0); g.fillStyle = col[p.cat]; g.fillText(p.name, x, y0);
+        if (p.real) { const f = g.font; g.font = `500 ${Math.round(size / 95)}px system-ui, sans-serif`; g.strokeText(p.real, x, y0 + size / 75); g.fillStyle = '#fff'; g.fillText(p.real, x, y0 + size / 75); g.font = f; }
+      }
     }
     this.drawZoneAndMarks(g, s, 0, 0, size);
   }

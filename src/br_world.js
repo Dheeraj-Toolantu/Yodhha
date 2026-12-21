@@ -432,7 +432,8 @@ export class BRWorld {
       const gx = Math.floor((cx - half) / step) + (i % side), gz = Math.floor((cz - half) / step) + Math.floor(i / side);
       const hsh = Math.abs(Math.sin(gx * 12.9898 + gz * 78.233) * 43758.5453) % 1; // stable per world cell
       const x = (gx + hsh) * step, z = (gz + ((hsh * 7.31) % 1)) * step, k = map.idx(x, z);
-      let ok = k >= 0 && !map.road[k] && !map.block[k] && map.h[k] > 0.6;
+      const N = map.N;
+      let ok = k >= 0 && !map.road[k] && !map.block[k] && map.h[k] > 0.6 && !map.road[k + 1] && !map.road[k - 1] && !map.road[k + N] && !map.road[k - N];
       if (ok) ok = ((hsh * 13.7) % 1) < (this.grassDen[map.zone[k]] || 0);
       if (!ok) { im.setMatrixAt(i, zero); continue; }
       const edge = Math.max(Math.abs(x - cx), Math.abs(z - cz)) / half, y = map.terrain(x, z), s = (0.45 + ((hsh * 3.1) % 1) * 0.5) * S * Math.min(1, (1 - edge) * 4);

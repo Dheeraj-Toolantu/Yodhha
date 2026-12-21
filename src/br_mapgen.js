@@ -130,6 +130,13 @@ function buildOnce(F, opts, qualityName, seed) {
   const N = map.N, sc = (pts) => pts.map((v) => v * s);
   const H2 = W / 2;
 
+  // Real names, in battlefield units: shown on the maps and the location strip.
+  const NM = F.names || { roads: [], places: [] };
+  map.labels = {
+    roads: NM.roads.map((r) => ({ n: r.n, cls: r.cls, segs: r.segs.map(sc) })),
+    places: NM.places.map((p) => ({ n: p.n, k: p.k, x: p.x * s, z: p.z * s })).filter((p) => Math.abs(p.x) < H2 && Math.abs(p.z) < H2),
+  };
+
   // 1. land use (later layers win), water, roads
   for (const a of F.areas) {
     const code = { park: Z.FOREST, commercial: Z.BAZAAR, industrial: Z.FORGE }[a.cls];
@@ -192,7 +199,7 @@ function buildOnce(F, opts, qualityName, seed) {
     const x = p.x * s, z = p.z * s; if (!map.inBounds(x, z)) continue;
     const L = (byCat[p.cls] ||= []);
     if (L.some((q) => Math.hypot(q.x - x, q.z - z) < POI_MERGE[p.cls] * s * 2.5)) continue;
-    L.push({ x, z, size: (p.size || 0) * s });
+    L.push({ x, z, size: (p.size || 0) * s, real: p.name });
   }
   for (const cat of Object.keys(byCat)) {
     const L = byCat[cat].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)); // keep the most central ones
@@ -208,7 +215,7 @@ function buildOnce(F, opts, qualityName, seed) {
       let x = q.x, z = q.z;
       // keep landmarks out of rivers and off major roads
       const spot = findLand(map, x, z, r * 0.6, 60); if (!spot) continue; [x, z] = spot;
-      addPoi(cat, x, z, r);
+      addPoi(cat, x, z, r, q.real ? { real: q.real } : {});
     }
   }
   // Zone landmarks (forest groves, bazaars, forges, spirit pools) from connected regions.
@@ -351,6 +358,12 @@ function buildOnce(F, opts, qualityName, seed) {
   for (const p of map.pois) if (!p.neutral && !p.excluded) map.spawns.push({ x: p.x + rr(-p.r, p.r), z: p.z + rr(-p.r, p.r), poi: p.id });
   for (let q = 0; q < 30; q++) map.spawns.push({ x: rr(-H2 * 0.9, H2 * 0.9), z: rr(-H2 * 0.9, H2 * 0.9) });
   map.buildMs = 0;
+  // Landmarks without a real name of their own are tagged with the nearest real area.
+  for (const p of map.pois) if (!p.real) {
+    let best = null, bd = 260;
+    for (const q of map.labels.places) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = q; } }
+    if (best) p.near = best.n;
+  }
   return map;
 }
 
