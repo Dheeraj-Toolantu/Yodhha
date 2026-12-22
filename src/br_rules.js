@@ -294,6 +294,7 @@ export const LOOT_TABLES = {
     field: { weapons: 3, armour: 1, heal: 2, ammo: 2, mat: 1 },
     ruins: { weapons: 4, armour: 2, heal: 1, ammo: 2, scroll: 0.3 },
     village: { weapons: 2, heal: 2, ammo: 1, mat: 1, coin: 1 },
+    house: { weapons: 4, armour: 1.2, heal: 2, ammo: 1.2, relic: 0.5, coin: 0.5 },
     railway: { weapons: 6, armour: 4, ammo: 3 },
     metro: { weapons: 6, armour: 3, relic: 1.5, ammo: 2 },
     hospital: { heal: 6, stam: 2, ward: 1 },

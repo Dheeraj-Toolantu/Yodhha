@@ -9,6 +9,7 @@
 //   6. validation (section 10.3) with automatic repair; failing maps are regenerated or rejected
 import { makeRng } from './net.js';
 import { FEATURE, THEMES, VALIDATION } from './br_rules.js';
+import { planHome, WALL_H } from './br_house.js';
 
 export const Z = { FIELD: 0, FOREST: 1, BAZAAR: 2, FORGE: 3, WATER: 4, COLOSSEUM: 5, SANCT: 6, EXCLUDED: 7, VILLAGE: 8 };
 export const RD = { NONE: 0, LOCAL: 1, ARTERIAL: 2, HIGHWAY: 3, BRIDGE: 4 };
@@ -35,7 +36,7 @@ export class BRMap {
   constructor(W, cell) {
     this.W = W; this.cell = cell; this.N = Math.round(W / cell); const n = this.N * this.N;
     this.zone = new Uint8Array(n); this.road = new Uint8Array(n); this.block = new Uint8Array(n);
-    this.h = new Float32Array(n); this.comp = new Int32Array(n);
+    this.h = new Float32Array(n); this.comp = new Int32Array(n); this.home = new Uint8Array(n);
     this.pois = []; this.structures = []; this.trees = []; this.props = []; this.loot = []; this.spawns = [];
     this.roads = []; this.rivers = []; this.bridges = []; this.fords = []; this.tunnels = []; this.zones = []; this.objectives = [];
   }
@@ -265,7 +266,7 @@ function buildOnce(F, opts, qualityName, seed) {
 
   // 4. structures
   const S = map.structures;
-  const addS = (o) => { const st = { solid: true, rot: 0, h: 4, ...o }; let clash = false; if (st.solid && !st.force) boxCells(map, st, 0.5, (k) => { if (map.block[k] || map.road[k] || map.h[k] < WADE) clash = true; }); if (clash) return null; S.push(st); if (st.solid) boxCells(map, st, 0, (k) => { map.block[k] = 1; }); return st; };
+  const addS = (o) => { const st = { solid: true, rot: 0, h: 4, ...o }; let clash = false; if (st.solid && !st.force) boxCells(map, st, 0.5, (k) => { if (map.block[k] || map.home[k] || map.road[k] || map.h[k] < WADE) clash = true; }); if (clash) return null; S.push(st); if (st.solid) boxCells(map, st, 0, (k) => { map.block[k] = 1; }); return st; };
   const ring = (p, n, rad, w, d, h, k, gaps = [], extra = {}) => { for (let q = 0; q < n; q++) { if (gaps.includes(q)) continue; const a = q / n * Math.PI * 2; addS({ k, x: p.x + Math.cos(a) * rad, z: p.z + Math.sin(a) * rad, w, d, h, rot: -a + Math.PI / 2, poi: p.id, force: true, ...extra }); } };
   const obj = (p, type, x, z, extra = {}) => { const o = { id: map.objectives.length, poi: p.id, type, x, z, ...extra }; map.objectives.push(o); return o; };
   for (const p of map.pois) {
@@ -311,14 +312,32 @@ function buildOnce(F, opts, qualityName, seed) {
 
   // Bazaar stalls, forge halls and village houses along the lanes.
   const zoneFill = (code, step, make) => { for (let z = -H2 + step / 2; z < H2; z += step) for (let x = -H2 + step / 2; x < H2; x += step) { const px = x + rr(-step * 0.3, step * 0.3), pz = z + rr(-step * 0.3, step * 0.3); const k = map.idx(px, pz); if (k >= 0 && map.zone[k] === code && !map.road[k]) make(px, pz); } };
-  zoneFill(Z.BAZAAR, 13, (x, z) => { if (R() < 0.8) addS(R() < 0.8 ? { k: 'stall', x, z, w: 4.5, d: 3.5, h: 3, rot: rr(0, 3.14), solid: true } : { k: 'haveli', x, z, w: 10, d: 9, h: 8, rot: rr(0, 3.14) }); });
+  // Walk-in houses: rooms, doors, furniture and loot inside (see br_house.js). The footprint is not
+  // blocked (players walk in); its walls are collision boxes of their own.
+  let homeSeq = 0;
+  const addHome = (o) => {
+    const st = { k: 'house', solid: false, walk: true, h: WALL_H, ...o }; let clash = false;
+    boxCells(map, st, 1.2, (k) => { if (map.block[k] || map.home[k] || map.road[k] || map.h[k] < WADE + 0.3 || map.zone[k] === Z.WATER) clash = true; });
+    if (clash) return null;
+    const plan = planHome(R, st.w, st.d, st.side || 1, !!st.big); Object.assign(st, plan);
+    // A level plot: flatten the ground under the house so floors sit true.
+    const base = map.terrain(st.x, st.z); boxCells(map, st, 4, (k) => { map.h[k] = base; });
+    boxCells(map, st, 2.2, (k) => { map.home[k] = 1; }); // keeps stalls, trees and rocks off the doorsteps
+    const c = Math.cos(st.rot), sn = Math.sin(st.rot), W = (lx, lz) => [st.x + lx * c + lz * sn, st.z - lx * sn + lz * c];
+    st.walls = st.pieces.map((p) => { const [x, z] = W(p.x, p.z); return { x, z, w: p.w, d: p.d, h: WALL_H, rot: st.rot }; })
+      .concat(st.furn.filter((f) => f.solid).map((f) => { const [x, z] = W(f.x, f.z); return { x, z, w: f.w, d: f.d, h: f.h, rot: st.rot, furn: true }; }));
+    st.hid = ++homeSeq; for (const l of st.loot) { const [x, z] = W(l.x, l.z); map.loot.push({ x, z, pool: 'house', risk: st.big ? 2 : 1, hid: st.hid }); }
+    S.push(st); return st;
+  };
+  zoneFill(Z.BAZAAR, 13, (x, z) => { const r = R(); if (r < 0.62) addS({ k: 'stall', x, z, w: 4.5, d: 3.5, h: 3, rot: rr(0, 3.14), solid: true }); else if (r < 0.8) addHome({ x, z, w: rr(12, 14), d: rr(10.5, 12), rot: Math.round(rr(0, 3.14) / (Math.PI / 2)) * Math.PI / 2, big: true, style: 'haveli', side: R() < 0.5 ? 1 : -1 }); });
   zoneFill(Z.FORGE, 26, (x, z) => { if (R() < 0.7) addS({ k: R() < 0.6 ? 'forgehall' : 'kiln', x, z, w: 12, d: 9, h: 6, rot: rr(0, 3.14) }); });
   for (const rd of map.roads) if (rd.cls === 'local') walkLine(rd.pts, 15, (x, z, dx, dz) => {
     for (const side of [-1, 1]) {
       if (R() > 0.5) continue;
-      const off = rd.w / 2 + 5.2, hx = x - dz * off * side, hz = z + dx * off * side, k = map.idx(hx, hz);
+      const D = rr(7.6, 9.6), W = R() < 0.25 ? rr(7, 8.2) : rr(8.8, 11.5);
+      const off = rd.w / 2 + D / 2 + 2.2, hx = x - dz * off * side, hz = z + dx * off * side, k = map.idx(hx, hz);
       if (k < 0 || (map.zone[k] !== Z.FIELD && map.zone[k] !== Z.VILLAGE)) continue;
-      const st = addS({ k: 'house', x: hx, z: hz, w: rr(6, 8.5), d: rr(6, 8), h: rr(3.5, 5.5), rot: -Math.atan2(dz, dx), side });
+      const st = addHome({ x: hx, z: hz, w: W, d: D, rot: -Math.atan2(dz, dx), side, style: R() < 0.55 ? 'tile' : 'flat' });
       if (st) { boxCells(map, st, 3, (kk) => { if (map.zone[kk] === Z.FIELD) map.zone[kk] = Z.VILLAGE; }); if (R() < 0.3) map.loot.push({ x: x - dz * (rd.w / 2 + 1.2) * side, z: z + dx * (rd.w / 2 + 1.2) * side, pool: 'village', risk: 1 }); }
     }
   });
@@ -341,19 +360,19 @@ function buildOnce(F, opts, qualityName, seed) {
   }
   // Trees: dense in forests (trunks thin and canopies high, so sightlines stay fair), sparse in fields.
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const k = j * N + i, zc = map.zone[k]; if (map.road[k] || map.block[k] || map.h[k] < 0.1) continue;
+    const k = j * N + i, zc = map.zone[k]; if (map.road[k] || map.block[k] || map.home[k] || map.h[k] < 0.1) continue;
     const pr = zc === Z.FOREST ? 0.42 : zc === Z.FIELD ? 0.018 : zc === Z.SANCT ? 0.08 : zc === Z.VILLAGE ? 0.03 : 0;
     if (R() < pr) map.trees.push({ x: map.cx(i) + rr(-1.5, 1.5), z: map.cx(j) + rr(-1.5, 1.5), s: rr(0.8, 1.35), kind: zc === Z.FOREST ? (R() < 0.6 ? 0 : 1) : 2 });
   }
   // Bushes and rocks as small props (cover).
-  for (let q = 0; q < N * 3; q++) { const x = rr(-H2, H2), z = rr(-H2, H2), k = map.idx(x, z); if (k < 0 || map.road[k] || map.block[k] || map.h[k] < 0.2) continue; const zc = map.zone[k]; if (zc === Z.FIELD || zc === Z.FOREST) map.props.push({ k: R() < 0.7 ? 'bush' : 'rock', x, z, s: rr(0.7, 1.6), rot: rr(0, 6.28) }); }
+  for (let q = 0; q < N * 3; q++) { const x = rr(-H2, H2), z = rr(-H2, H2), k = map.idx(x, z); if (k < 0 || map.road[k] || map.block[k] || map.home[k] || map.h[k] < 0.2) continue; const zc = map.zone[k]; if (zc === Z.FIELD || zc === Z.FOREST) map.props.push({ k: R() < 0.7 ? 'bush' : 'rock', x, z, s: rr(0.7, 1.6), rot: rr(0, 6.28) }); }
 
   // 5. loot spots by place (risk-based tiers are rolled later by the authority)
   for (const p of map.pois) {
     const n = LOOT_COUNT[p.cat] ?? 4; if (!n || p.excluded) continue;
     for (let q = 0; q < n; q++) { const a = R() * Math.PI * 2, d = p.r * (0.25 + R() * 0.75); map.loot.push({ x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, pool: p.cat, risk: p.risk, poi: p.id }); }
   }
-  for (let q = 0; q < 90; q++) { const x = rr(-H2 * 0.95, H2 * 0.95), z = rr(-H2 * 0.95, H2 * 0.95); const k = map.idx(x, z); if (k >= 0 && map.zone[k] === Z.FIELD) map.loot.push({ x, z, pool: 'field', risk: 1 }); }
+  for (let q = 0; q < 90; q++) { const x = rr(-H2 * 0.95, H2 * 0.95), z = rr(-H2 * 0.95, H2 * 0.95); const k = map.idx(x, z); if (k >= 0 && map.zone[k] === Z.FIELD && !map.home[k]) map.loot.push({ x, z, pool: 'field', risk: 1 }); }
   // Landing spots for CPU warriors and auto-drop.
   for (const p of map.pois) if (!p.neutral && !p.excluded) map.spawns.push({ x: p.x + rr(-p.r, p.r), z: p.z + rr(-p.r, p.r), poi: p.id });
   for (let q = 0; q < 30; q++) map.spawns.push({ x: rr(-H2 * 0.9, H2 * 0.9), z: rr(-H2 * 0.9, H2 * 0.9) });
@@ -527,6 +546,7 @@ function validate(map, opts, qualityName, seed) {
     for (const s of near) { boxCells(map, s, 0, (k) => { map.block[k] = 0; }); map.structures.splice(map.structures.indexOf(s), 1); }
     if (near.length) deadOpened++;
   }
+  { const live = new Set(map.structures.filter((s) => s.walk).map((s) => s.hid)); map.loot = map.loot.filter((l) => !l.hid || live.has(l.hid)); }
   const spOk = map.spawns.length >= 12;
   add('spawns', 'Every spawn has 2+ escape routes', !spOk ? 'fail' : movedS + lostS + deadOpened ? 'repaired' : 'pass', `${map.spawns.length} landing spots${movedS ? `; moved ${movedS}` : ''}${lostS ? `; dropped ${lostS}` : ''}${deadOpened ? `; opened ${deadOpened} boxed-in lane ends` : ''}`);
 

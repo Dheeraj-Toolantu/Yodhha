@@ -21,7 +21,8 @@ const PRESETS = [
   ['London', 51.5072, -0.1276], ['Paris', 48.8566, 2.3522], ['New York', 40.758, -73.9855], ['Tokyo', 35.6812, 139.7671],
 ];
 const HELP = `<b>Goal:</b> be the last warrior standing. Jump from the vimana, loot weapons, and stay inside the Maya barrier as it closes.<br>
-<b>Fighting (same as Quick fight):</b> WASD move · J light (press again to chain a 3-hit combo) · K heavy (light then heavy launches) · L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · U your warrior's Special · I Astra when the meter is full.<br><b>Battle royale extras:</b> mouse to look (click to lock), left/right click attack · F use / pick up · R swap weapon · Q relic power · H heal · M map.<br><b>Touch:</b> the Quick fight buttons in the same places, plus Use, Relic, Heal and Swap; drag the right side to look.<br>
+<b>Fighting (same as Quick fight):</b> WASD move · J light (press again to chain a 3-hit combo) · K heavy (light then heavy launches) · L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · U your warrior's Special · I Astra when the meter is full.<br><b>Battle royale extras:</b> mouse to look (click to lock), left/right click attack · F use / pick up · R swap weapon · Q relic power · H heal · M map.<br><b>Touch:</b> the Quick fight buttons in an arc around Light, with Pick up, Relic, Heal and Swap beside them; drag the right side to look.<br>
+<b>Houses:</b> walk in through the doors; the roof lifts away inside. Rooms hold loot on their rugs, and walls stop swings and arrows.<br>
 <b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
 <b>Real map:</b> the top strip shows the real area and road you are on; street names float over nearby roads, and the minimap and big map (M) carry the real names.<br><b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
@@ -220,7 +221,7 @@ export class BattleRoyale {
   }
   touchVis() {
     const t = this.g.save.settings.touch, want = !!this.sim && (t === 'on' || (t === 'auto' && isTouch));
-    $('#brTouch').classList.toggle('show', want);
+    $('#brTouch').classList.toggle('show', want); document.body.classList.toggle('brtouch', !!want);
     if (!want) this.g.input.releaseTouch?.();
   }
   use(t) {
@@ -402,7 +403,7 @@ export class BattleRoyale {
   teardown() {
     this.view?.dispose(); this.view = null; this.sim = null; this.g.br = null; this.ended = false; clearInterval(this.waitT);
     for (const id of ['brPause', 'brEnd', 'brLore', 'brTrade']) $('#' + id).classList.remove('show');
-    $('#brMapBig').classList.remove('show'); $('#brTouch').classList.remove('show'); this.g.input.releaseTouch?.(); this.g.paused = false;
+    $('#brMapBig').classList.remove('show'); $('#brTouch').classList.remove('show'); document.body.classList.remove('brtouch'); this.g.input.releaseTouch?.(); this.g.paused = false;
   }
   exit() { this.teardown(); this.closeNet(); this.g.toMenu(); }
   leave() { this.closeNet(); this.g.toMenu(); }

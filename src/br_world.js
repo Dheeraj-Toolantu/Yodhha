@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Z, RD, DECK_Y } from './br_mapgen.js';
 import { THEMES } from './br_rules.js';
+import { WALL_H, WALL_T, DOOR_H, DOOR_W } from './br_house.js';
 import { makeRng } from './net.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -62,6 +63,8 @@ export class BRWorld {
       leaf: mat(0xffffff, { roughness: 0.9 }), leaf2: mat(0x58782f), snow: mat(0xf4f8ff, { roughness: 0.7 }), bark: mat(L.trees === 'palm' ? 0x8a6a48 : L.trees === 'pine' ? 0x4a3628 : 0x5a4330), bush: mat(L.leaf[0]), black: mat(0x0a0810, { roughness: 1 }),
       glowBlue: mat(0x101820, { emissive: 0x3aa8ff, emissiveIntensity: 2.2 * glow }), glowGreen: mat(0x10201a, { emissive: 0x58ffb0, emissiveIntensity: 1.6 * glow }),
       fire: new THREE.MeshBasicMaterial({ color: 0xffa040, toneMapped: false }), rune: mat(0x40382f, { emissive: 0xffc870, emissiveIntensity: 0.9 * glow }),
+      wall: mat(0xffffff, { roughness: 0.92 }), floor: mat(0xffffff, { roughness: 0.8 }), clay: mat(0xb87050, { roughness: 0.85 }),
+      glass: mat(0x1a2a3a, { roughness: 0.15, metalness: 0.4, emissive: 0x0a1420, emissiveIntensity: 0.5 }),
       water: new THREE.MeshStandardMaterial({ color: L.water, roughness: L.ice ? 0.3 : 0.06, metalness: L.ice ? 0 : 0.25, transparent: true, opacity: L.ice ? 0.94 : 0.84 }),
     };
     this.buildSky();
@@ -242,6 +245,7 @@ export class BRWorld {
   buildStructures() {
     const map = this.map, M = this.M, R = makeRng(map.seed + 3);
     const buckets = new Map(); // key -> { geo, mat, list: [Matrix4], colors: [] }
+    this.roofs = []; this.homeList = []; this.roofTag = null; this.cutTag = null; // roof instances per walk-in house, hidden while you are inside
     const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sv = new THREE.Vector3();
     const push = (geo, mt, s, dx, dy, dz, sx, sy, sz, color, ry = 0, rx = 0, rz = 0, shadow = true) => {
       const key = geo.uuid + mt.uuid; let b = buckets.get(key); if (!b) buckets.set(key, (b = { geo, mt, list: [], colors: [], shadow }));
@@ -249,6 +253,11 @@ export class BRWorld {
       v.set(s.x + dx * c + dz * sn, s.y0 + dy, s.z - dx * sn + dz * c);
       e.set(rx, s.rot + ry, rz); q4.setFromEuler(e); sv.set(sx, sy, sz);
       b.list.push(m4.compose(v, q4, sv).clone()); b.colors.push(color ?? null);
+      if (this.roofTag != null) (b.roofOf ||= [])[b.list.length - 1] = [this.roofTag, null];
+      else if (this.cutTag != null) { // walls of a walk-in house: a low cut-away version for when you are inside
+        const top = 1.05, sy2 = Math.min(sy, top - dy); sv.set(sx, sy2 > 0.02 ? sy2 : 0, sy2 > 0.02 ? sz : 0); if (sy2 <= 0.02) sv.x = 0;
+        (b.roofOf ||= [])[b.list.length - 1] = [this.cutTag, m4.compose(v, q4, sv).clone()];
+      }
     };
     // Instance colours multiply the material colour, so a tint is a light grey with a small random shift.
     const tint = (base, amt) => new THREE.Color(0xe4e4e4).offsetHSL((R() - 0.5) * 0.04, (R() - 0.5) * 0.08, (R() - 0.5) * amt);
@@ -258,6 +267,7 @@ export class BRWorld {
       const { w, d, h } = s;
       switch (s.k) {
         case 'house': {
+          if (s.walk) { this.buildHome(s, push, R, tint); break; }
           push(UNIT, M.plaster, s, 0, 0, 0, w, h, d, tint(0xe8d9bc, 0.12));
           push(CONE4, M.roof, s, 0, h, 0, w * 1.05, h * 0.55, d * 1.05, tint(0x9a4a2e, 0.12));
           push(UNIT, M.dark, s, 0, 0, d / 2, 1.3, 2.2, 0.12); break;
@@ -348,12 +358,103 @@ export class BRWorld {
     }
     for (const b of buckets.values()) {
       const im = new THREE.InstancedMesh(b.geo, b.mt, b.list.length);
-      b.list.forEach((m, i) => im.setMatrixAt(i, m));
+      b.list.forEach((m, i) => { im.setMatrixAt(i, m); const r = b.roofOf?.[i]; if (r) (this.roofs[r[0]] ||= []).push([im, i, m, r[1]]); });
       if (b.colors.some((c) => c)) b.colors.forEach((c, i) => im.setColorAt(i, c || new THREE.Color(1, 1, 1)));
       im.castShadow = b.shadow && this.q.shadows > 0; im.receiveShadow = true; im.computeBoundingSphere();
       this.group.add(im);
     }
     // landmark lights: a few glowing points at vaults, caves, shrines (cheap emissive, no real lights)
+  }
+  // A walk-in house: plinth, floor, walls with door gaps, framed doors and windows, furniture,
+  // rugs and a roof (pitched tiles, a flat terrace, or a haveli's chhatris) that lifts away inside.
+  buildHome(s, push, R, tint) {
+    const M = this.M, L = this.look, map = this.map, H = WALL_H, T = WALL_T;
+    s.y0 = map.terrain(s.x, s.z); const hi = this.homeList.length; this.homeList.push(s);
+    const pal = s.big ? [0xf0d8b0, 0xf4c890, 0xe8b8a0] : [0xf4efe4, 0xf0dcb0, 0xc8dcec, 0xf2c8c0, 0xd8ecd8, 0xf4e0a8];
+    const wallC = new THREE.Color(pal[Math.floor(R() * pal.length)]).lerp(new THREE.Color(L.plaster), 0.35).offsetHSL(0, 0, (R() - 0.5) * 0.06);
+    const trim = new THREE.Color(s.big ? 0xb8783a : [0x7a4a2a, 0x3a6a8a, 0x8a3a2a, 0x4a6a3a][Math.floor(R() * 4)]);
+    const floorC = new THREE.Color([0xb87050, 0xc8a878, 0x9a8a78, 0xa86a48][Math.floor(R() * 4)]);
+    const rugC = new THREE.Color([0xa02a2a, 0x2a4a9a, 0x8a2a6a, 0xc07a1a, 0x2a7a5a][Math.floor(R() * 5)]);
+    const { w, d } = s;
+    push(UNIT, M.stone, s, 0, -0.35, 0, w + 0.5, 0.42, d + 0.5, tint(0xb0a090, 0.06));      // plinth
+    push(UNIT, M.floor, s, 0, -0.05, 0, w - 0.05, 0.08, d - 0.05, floorC);                // floor
+    this.cutTag = hi;
+    for (const p of s.pieces) {
+      push(UNIT, M.wall, s, p.x, 0, p.z, p.w, H, p.d, wallC);
+      if (p.outer) push(UNIT, M.stone, s, p.x, H - 0.05, p.z, p.w + 0.12, 0.2, p.d + 0.12, tint(0xd8c8a8, 0.04)); // cornice
+      push(UNIT, M.dark, s, p.x, 0, p.z, p.w + 0.02, 0.32, p.d + 0.02, trim);               // skirting
+    }
+    for (const l of s.lintels) {
+      push(UNIT, M.wall, s, l.x, DOOR_H, l.z, l.w, H - DOOR_H, l.d, wallC);
+      const along = l.vert ? [0, 1] : [1, 0], fw = DOOR_W / 2;
+      for (const sg of [-1, 1]) push(UNIT, M.wood, s, l.x + along[0] * sg * (fw - 0.06), 0, l.z + along[1] * sg * (fw - 0.06), l.vert ? T + 0.08 : 0.12, DOOR_H, l.vert ? 0.12 : T + 0.08, trim);
+      push(UNIT, M.wood, s, l.x, DOOR_H - 0.06, l.z, l.vert ? T + 0.1 : DOOR_W + 0.1, 0.16, l.vert ? DOOR_W + 0.1 : T + 0.1, trim);
+      if (l.outer) { // a pair of carved door leaves standing open, and a little awning (chhajja)
+        const n = l.vert ? [Math.sign(l.x), 0] : [0, Math.sign(l.z)];
+        for (const sg of [-1, 1]) push(UNIT, M.wood, s, l.x + along[0] * sg * (fw - 0.05) - n[0] * 0.5, 0.02, l.z + along[1] * sg * (fw - 0.05) - n[1] * 0.5, l.vert ? 0.85 : 0.07, DOOR_H - 0.12, l.vert ? 0.07 : 0.85, tint(0x8a5a32, 0.08));
+        push(UNIT, M.roof, s, l.x + n[0] * 0.45, DOOR_H + 0.25, l.z + n[1] * 0.45, l.vert ? 0.9 : DOOR_W + 0.8, 0.1, l.vert ? DOOR_W + 0.8 : 0.9, tint(0x9a4a2e, 0.08), 0, l.vert ? 0 : -n[1] * 0.25, l.vert ? n[0] * 0.25 : 0);
+      }
+    }
+    for (const wd of s.windows) for (const side of this.q.detail >= 1 ? [1, -1] : [1]) { // framed window with shutters, inside and out
+      const o = side === 1 ? [0, 0] : [-wd.out[0] * (T + 0.04), -wd.out[1] * (T + 0.04)], ax = wd.along === 'x';
+      const x = wd.x + o[0], z = wd.z + o[1];
+      push(UNIT, M.wood, s, x, 1.05, z, ax ? 1.2 : 0.07, 1.05, ax ? 0.07 : 1.2, trim);
+      push(UNIT, M.glass, s, x + wd.out[0] * 0.02 * side, 1.12, z + wd.out[1] * 0.02 * side, ax ? 0.96 : 0.05, 0.86, ax ? 0.05 : 0.96, null, 0, 0, 0, false);
+      push(UNIT, M.wood, s, x + wd.out[0] * 0.03 * side, 1.12, z + wd.out[1] * 0.03 * side, ax ? 0.05 : 0.05, 0.86, ax ? 0.05 : 0.05, trim);
+      if (side === 1) push(UNIT, M.stone, s, x + wd.out[0] * 0.06, 0.98, z + wd.out[1] * 0.06, ax ? 1.35 : 0.16, 0.08, ax ? 0.16 : 1.35);
+    }
+    this.cutTag = null;
+    for (const f of s.furn) this.furniture(s, f, push, R, tint, rugC);
+    // Roof: everything pushed while roofTag is set hides when the camera's warrior is inside.
+    this.roofTag = hi;
+    push(UNIT, M.wall, s, 0, H, 0, w + 0.05, 0.14, d + 0.05, wallC); // ceiling
+    if (s.style === 'tile') {
+      push(CONE4, M.roof, s, 0, H + 0.1, 0, w * 1.2, Math.min(w, d) * 0.32, d * 1.2, tint(0x9a4a2e, 0.14));
+    } else {
+      push(UNIT, M.stone, s, 0, H + 0.1, 0, w + 0.3, 0.2, d + 0.3, tint(0xc8b898, 0.05));
+      for (const [a, b, ww, dd] of [[0, -1, w + 0.3, 0.2], [0, 1, w + 0.3, 0.2], [-1, 0, 0.2, d + 0.3], [1, 0, 0.2, d + 0.3]]) push(UNIT, M.wall, s, a * (w / 2 + 0.05), H + 0.3, b * (d / 2 + 0.05), ww, 0.55, dd, wallC);
+      if (s.big) for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { // corner chhatris
+        const x = a * (w / 2 - 0.8), z = b * (d / 2 - 0.8);
+        for (const [p, q] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) push(CYL6, M.stone, s, x + p * 0.45, H + 0.3, z + q * 0.45, 0.14, 1.3, 0.14);
+        push(UNIT, M.stone, s, x, H + 1.6, z, 1.3, 0.14, 1.3); push(DOME, M.wall, s, x, H + 1.72, z, 1.2, 1.1, 1.2, wallC); push(BALL, M.gold, s, x, H + 2.3, z, 0.18, 0.22, 0.18);
+      } else if (R() < 0.4) push(CYL, M.dark, s, w * 0.25, H + 0.3, -d * 0.2, 1.1, 1.1, 1.1, tint(0x3a3a3a, 0.05)); // water tank
+    }
+    this.roofTag = null;
+  }
+  furniture(s, f, push, R, tint, rugC) {
+    const M = this.M, x = f.x, z = f.z, long = f.w >= f.d;
+    switch (f.k) {
+      case 'rug': push(UNIT, M.cloth, s, x, 0, z, f.w + 0.2, 0.025, f.d + 0.2, rugC.clone().multiplyScalar(0.55)); push(UNIT, M.cloth, s, x, 0.01, z, f.w, 0.03, f.d, rugC); push(UNIT, M.cloth, s, x, 0.02, z, f.w * 0.4, 0.03, f.d * 0.4, new THREE.Color(0xe8c070)); break;
+      case 'cot': { // charpai: wooden frame, rope weave, pillow
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) push(CYL6, M.wood, s, x + a * (f.w / 2 - 0.08), 0, z + b * (f.d / 2 - 0.08), 0.1, 0.5, 0.1);
+        push(UNIT, M.wood, s, x, 0.38, z, f.w, 0.1, f.d); push(UNIT, M.cloth, s, x, 0.47, z, f.w - 0.12, 0.06, f.d - 0.12, new THREE.Color(0xe8dcc0));
+        push(UNIT, M.cloth, s, long ? x - f.w / 2 + 0.3 : x, 0.52, long ? z : z - f.d / 2 + 0.3, long ? 0.4 : 0.7, 0.12, long ? 0.7 : 0.4, new THREE.Color(0xffffff));
+        push(UNIT, M.cloth, s, long ? x + 0.25 : x, 0.52, long ? z : z + 0.25, long ? f.w * 0.5 : f.w - 0.2, 0.05, long ? f.d - 0.2 : f.d * 0.5, rugC); break;
+      }
+      case 'chest': push(UNIT, M.wood, s, x, 0, z, f.w, f.h * 0.82, f.d, tint(0x6a3a1a, 0.06)); push(UNIT, M.wood, s, x, f.h * 0.82, z, f.w + 0.04, f.h * 0.18, f.d + 0.04, tint(0x4a2a12, 0.04)); push(UNIT, M.gold, s, x, 0.1, z, long ? 0.08 : f.w + 0.06, f.h * 0.85, long ? f.d + 0.06 : 0.08); break;
+      case 'table': {
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) push(UNIT, M.wood, s, x + a * (f.w / 2 - 0.08), 0, z + b * (f.d / 2 - 0.08), 0.08, f.h - 0.06, 0.08);
+        push(UNIT, M.wood, s, x, f.h - 0.08, z, f.w, 0.08, f.d, tint(0x7a4a24, 0.06)); push(BALL, M.gold, s, x + 0.2, f.h + 0.1, z, 0.24, 0.22, 0.24); push(CYL, M.clay, s, x - 0.3, f.h, z, 0.16, 0.18, 0.16); break;
+      }
+      case 'shelf': {
+        push(UNIT, M.wood, s, x, 0, z, f.w, f.h, f.d, tint(0x4a2e1a, 0.05));
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const t = (j - 1) * 0.36, px = long ? x + t : x, pz = long ? z : z + t; push(R() < 0.5 ? BALL : CYL, R() < 0.5 ? M.clay : M.gold, s, px, 0.35 + i * 0.55, pz, 0.2, 0.24, 0.2); }
+        break;
+      }
+      case 'chulha': push(UNIT, M.clay, s, x, 0, z, f.w, f.h, f.d, tint(0xa86a48, 0.06)); push(UNIT, M.black, s, x, f.h - 0.02, z, f.w * 0.7, 0.04, f.d * 0.6); push(FLAME, M.fire, s, x, 0.08, z, 0.3, 0.3, 0.3, null, 0, 0, 0, false); push(BALL, M.dark, s, x, f.h + 0.12, z, 0.42, 0.3, 0.42); break;
+      case 'pots': for (let i = 0; i < 3; i++) { const a = i * 2.1; push(BALL, M.clay, s, x + Math.cos(a) * 0.18, 0, z + Math.sin(a) * 0.18, 0.36 - i * 0.05, 0.42 - i * 0.06, 0.36 - i * 0.05, tint(0xb87050, 0.08)); } break;
+      case 'sacks': for (let i = 0; i < 2; i++) push(BALL, M.sand, s, x + (i - 0.5) * 0.38, 0, z, 0.5, 0.62, 0.45, tint(0xc8b07a, 0.06)); break;
+      case 'lamp': push(CYL6, M.gold, s, x, 0, z, 0.08, 1.3, 0.08); push(BOWL, M.gold, s, x, 1.3, z, 0.3, 0.3, 0.3); push(FLAME, M.fire, s, x, 1.4, z, 0.12, 0.22, 0.12, null, 0, 0, 0, false); break;
+    }
+  }
+  // Lift the roof of the house the watched warrior is standing in.
+  setInside(h) {
+    const i = h ? this.homeList.indexOf(h) : -1; if (i === this.insideI) return;
+    const z = new THREE.Matrix4().makeScale(0, 0, 0), touched = new Set();
+    for (const [im, k, m] of this.roofs[this.insideI] || []) { im.setMatrixAt(k, m); touched.add(im); }
+    for (const [im, k, , low] of this.roofs[i] || []) { im.setMatrixAt(k, low || z); touched.add(im); }
+    for (const im of touched) im.instanceMatrix.needsUpdate = true;
+    this.insideI = i;
   }
   flamesAt(s, dx, dy, dz, big) { if (this.flames.length > 300) return; const c = Math.cos(s.rot), sn = Math.sin(s.rot); this.flames.push({ x: s.x + dx * c + dz * sn, y: s.y0 + dy, z: s.z - dx * sn + dz * c, big }); }
   smoke(s, dx, dy, dz) { (this.smokes ||= []).push({ x: s.x + dx * Math.cos(s.rot) + dz * Math.sin(s.rot), y: s.y0 + dy, z: s.z - dx * Math.sin(s.rot) + dz * Math.cos(s.rot) }); }
@@ -433,7 +534,7 @@ export class BRWorld {
       const hsh = Math.abs(Math.sin(gx * 12.9898 + gz * 78.233) * 43758.5453) % 1; // stable per world cell
       const x = (gx + hsh) * step, z = (gz + ((hsh * 7.31) % 1)) * step, k = map.idx(x, z);
       const N = map.N;
-      let ok = k >= 0 && !map.road[k] && !map.block[k] && map.h[k] > 0.6 && !map.road[k + 1] && !map.road[k - 1] && !map.road[k + N] && !map.road[k - N];
+      let ok = k >= 0 && !map.road[k] && !map.block[k] && !map.home?.[k] && map.h[k] > 0.6 && !map.road[k + 1] && !map.road[k - 1] && !map.road[k + N] && !map.road[k - N];
       if (ok) ok = ((hsh * 13.7) % 1) < (this.grassDen[map.zone[k]] || 0);
       if (!ok) { im.setMatrixAt(i, zero); continue; }
       const edge = Math.max(Math.abs(x - cx), Math.abs(z - cz)) / half, y = map.terrain(x, z), s = (0.45 + ((hsh * 3.1) % 1) * 0.5) * S * Math.min(1, (1 - edge) * 4);

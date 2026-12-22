@@ -69,6 +69,14 @@ export class AudioEngine {
         if (p >= 2) { const g = this.noiseHit(t, { freq: 600, type: 'lowpass', q: 0.5, vol: 0.4, dec: 0.3 }); g.connect(this.verb); }
         break;
       }
+      case 'clang': // steel on flesh and armour: a bright ring over the thump
+        this.tone(t, { f: 2100 + Math.random() * 500, f2: 1500, type: 'triangle', vol: 0.07 * p, dec: 0.22 }).connect(this.verb);
+        this.noiseHit(t, { freq: 3800, q: 1.4, vol: 0.14 * p, dec: 0.05 });
+        break;
+      case 'thud': // a gada or a heavy body blow
+        this.tone(t, { f: 70, f2: 30, vol: 0.55 * p, dec: 0.28 });
+        this.noiseHit(t, { freq: 420, type: 'lowpass', q: 0.6, vol: 0.4 * p, dec: 0.16 });
+        break;
       case 'block':
         this.tone(t, { f: 1250 + Math.random() * 200, type: 'square', vol: 0.06, dec: 0.18 }).connect(this.verb);
         this.tone(t, { f: 2600, type: 'sine', vol: 0.08, dec: 0.25 });

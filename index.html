@@ -364,6 +364,9 @@ details.brRules summary{cursor:pointer;color:var(--gold);font-weight:700}
 .brTag i{display:block;width:46px;height:4px;margin:1px auto 0;background:rgba(0,0,0,.6);border-radius:2px;overflow:hidden}.brTag i b{display:block;height:100%;background:#ff5a4a}
 .brTag.boss span{color:#d8a0ff;font-size:14px}.brTag.boss i{width:90px}.brTag.boss i b{background:#b040ff}
 .brdmg{font-size:clamp(16px,2.6vw,24px) !important}
+.brdmg.big{font-size:clamp(24px,3.8vw,38px) !important;animation:popBig .85s cubic-bezier(.2,1.6,.4,1) forwards}
+.brdmg.self{font-size:clamp(14px,2.2vw,20px) !important;opacity:.9}
+@keyframes popBig{0%{transform:translate(-50%,-50%) scale(2.1);opacity:0}15%{transform:translate(-50%,-50%) scale(1);opacity:1}100%{transform:translate(-50%,-160%) scale(.9);opacity:0}}
 #brMapBig{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(8,4,10,.82);flex-direction:column;gap:6px}
 #brMapBig.show{display:flex}#brMapBig canvas{border-radius:8px;border:2px solid rgba(242,193,78,.5);cursor:crosshair}#brMapBig p{margin:0;font-size:13px;color:var(--dim)}
 #brTouch{display:none;position:fixed;inset:0;z-index:2;opacity:var(--op);pointer-events:none}
@@ -479,7 +482,22 @@ details.brRules summary{color:#fff;font-weight:800}
 #brEnd .res-h{color:var(--gold)}
 @media (max-width:1100px) and (pointer:fine){#brBottom{left:max(12px,env(safe-area-inset-left));transform:none;width:min(380px,36vw)}}
 @media (max-height:440px){.brSlot{width:70px}.brSlot .ic{width:20px;height:20px}#brBottom{width:min(360px,40vw)}.brSide{gap:4px}.brSide h2{font-size:24px}#brToast{top:calc(max(8px,env(safe-area-inset-top)) + 70px)}}
-@media (pointer:coarse){#brInvWrap{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + clamp(150px,24vh,210px))}#brPrompt{top:40%}}
+/* Touch layout: the fight cluster owns the bottom-right (about 300 px wide, 230 px tall), the stick
+   the bottom-left; the health bar and weapon slots sit in the lane between them, the minimap shrinks
+   to stay above the cluster and the kill feed moves under the zone timer. */
+body.brtouch #brMini{width:clamp(84px,26vh,150px);height:clamp(84px,26vh,150px)}
+body.brtouch #brMiniWrap{flex-direction:row-reverse;align-items:flex-start}
+body.brtouch #brMapBtn{padding:6px 10px}
+body.brtouch #brFeed{position:fixed;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 72px);align-items:flex-start;font-size:11px}
+body.brtouch #brBottom{left:calc(max(12px,env(safe-area-inset-left)) + 180px);right:calc(max(12px,env(safe-area-inset-right)) + 300px * var(--bs));transform:none;width:auto;max-width:460px;margin:0 auto}
+body.brtouch #brInvWrap{left:calc(max(12px,env(safe-area-inset-left)) + 180px);right:calc(max(12px,env(safe-area-inset-right)) + 300px * var(--bs));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 84px);top:auto;align-items:center}
+body.brtouch .brSlot{width:64px;padding:3px 3px 5px;font-size:10px}body.brtouch .brSlot .ic{width:20px;height:20px}
+body.brtouch #brBag{font-size:11px;gap:5px;flex-wrap:wrap;justify-content:center}body.brtouch #brBag small{display:none}
+body.brtouch #brSkills{font-size:11px;gap:6px;flex-wrap:wrap}
+body.brtouch #brPrompt{top:34%}
+body.brtouch #brTouch .tb.util{border-color:#9fe0a0}
+body.brtouch #brTouch .tb[data-act=brUse]{display:none}body.brtouch #brTouch .tb[data-act=brUse].ready{display:grid}
+
 @media (prefers-reduced-motion: reduce){*{animation-duration:.01s !important;transition:none !important}}
 @media (max-height:440px){
   #menu{justify-content:flex-start;overflow:auto;padding-top:10px}
@@ -691,19 +709,19 @@ details.brRules summary{color:#fff;font-weight:800}
   <div id="brLook"></div>
   <div class="stick-zone"></div>
   <div class="stick" id="brStick"><div class="knob" id="brKnob"></div></div>
-  <!-- the same fighting buttons, sizes and places as Quick fight -->
-  <button class="tb" data-act="light" style="--s:84px;--r:20px;--b:22px">Light</button>
-  <button class="tb" data-act="heavy" style="--s:66px;--r:112px;--b:44px">Heavy</button>
-  <button class="tb" data-act="block" style="--s:62px;--r:188px;--b:18px">Block</button>
-  <button class="tb" data-act="jump" style="--s:60px;--r:34px;--b:118px">Jump</button>
-  <button class="tb" data-act="dodge" style="--s:56px;--r:108px;--b:122px">Dodge</button>
-  <button class="tb" data-act="special" style="--s:58px;--r:28px;--b:190px">Special</button>
-  <button class="tb" data-act="ult" style="--s:62px;--r:100px;--b:192px">Astra</button>
+  <!-- fighting cluster (thumb arc round Light), then a separate utility column; nothing overlaps -->
+  <button class="tb" data-act="light" style="--s:78px;--r:14px;--b:14px">Light</button>
+  <button class="tb" data-act="heavy" style="--s:60px;--r:104px;--b:10px">Heavy</button>
+  <button class="tb" data-act="block" style="--s:56px;--r:176px;--b:8px">Block</button>
+  <button class="tb" data-act="jump" style="--s:54px;--r:22px;--b:104px">Jump</button>
+  <button class="tb" data-act="dodge" style="--s:54px;--r:98px;--b:84px">Dodge</button>
+  <button class="tb" data-act="special" style="--s:54px;--r:40px;--b:172px">Special</button>
+  <button class="tb" data-act="ult" style="--s:56px;--r:116px;--b:152px">Astra</button>
   <!-- battle royale extras -->
-  <button class="tb brx" data-act="brUse" style="--s:52px;--r:196px;--b:96px">Use</button>
-  <button class="tb brx" data-act="brRelic" style="--s:46px;--r:176px;--b:166px">Relic</button>
-  <button class="tb brx" data-act="brHeal" style="--s:46px;--r:30px;--b:262px">Heal</button>
-  <button class="tb brx" data-act="brSwap" style="--s:46px;--r:94px;--b:270px">Swap</button>
+  <button class="tb brx" data-act="brUse" style="--s:54px;--r:176px;--b:84px">Pick up</button>
+  <button class="tb brx" data-act="brRelic" style="--s:48px;--r:190px;--b:150px">Relic</button>
+  <button class="tb brx util" data-act="brHeal" style="--s:46px;--r:244px;--b:12px">Heal</button>
+  <button class="tb brx util" data-act="brSwap" style="--s:46px;--r:244px;--b:70px">Swap</button>
 </section>
 <div id="brMapBig"><canvas></canvas><p>Click the map to place a marker · M or tap outside to close</p></div>
 <div id="brLore" class="brPop panel"><h3 style="color:var(--gold);font-size:26px"></h3><p></p><div class="row"><button class="btn main" onclick="this.closest('.brPop').classList.remove('show')">Close</button></div></div>

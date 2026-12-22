@@ -7,6 +7,7 @@
 // responsiveness, send intents (attacks, pickups, interactions) and apply the host's snapshots.
 import { makeRng } from './net.js';
 import { Z, RD } from './br_mapgen.js';
+import { HomeIndex, navThrough } from './br_house.js';
 import { FAMILIES, ELEMENTS, TIER, ITEM, LOOT_TABLES, LOOT_RULES, TRADES, weaponStats, BOTS, CHAINS, COMBO_MULT, SIGNATURES, ASTRA_MAX } from './br_rules.js';
 
 const TAU = Math.PI * 2;
@@ -38,9 +39,10 @@ export class BRSim {
   buildColliders() {
     const G = 16, map = this.map, H = map.W / 2, n = Math.ceil(map.W / G);
     this.cg = { G, n, cells: new Map() };
-    for (const s of map.structures) {
-      if (!s.solid) continue;
-      const c = Math.cos(s.rot), sn = Math.sin(s.rot), box = { x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, c, s: sn, h: s.h, k: s.k, poi: s.poi };
+    const boxes = []; for (const s of map.structures) { if (s.solid) boxes.push(s); if (s.walls) for (const w of s.walls) boxes.push({ ...w, k: w.furn ? 'furn' : 'wall', home: s }); }
+    this.homes = new HomeIndex(map.structures.filter((s) => s.walk), map.W);
+    for (const s of boxes) {
+      const c = Math.cos(s.rot), sn = Math.sin(s.rot), box = { x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, c, s: sn, h: s.h, k: s.k, poi: s.poi, home: s.home };
       const r = Math.hypot(box.hw, box.hd);
       for (let gx = Math.floor((s.x - r + H) / G); gx <= Math.floor((s.x + r + H) / G); gx++) for (let gz = Math.floor((s.z - r + H) / G); gz <= Math.floor((s.z + r + H) / G); gz++) {
         const key = gx * 1000 + gz; let L = this.cg.cells.get(key); if (!L) this.cg.cells.set(key, (L = [])); L.push(box);
@@ -66,6 +68,8 @@ export class BRSim {
     return hit;
   }
   solidAt(x, z, y) { for (const b of this.boxesNear(x, z)) { const dx = x - b.x, dz = z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; if (Math.abs(lx) <= b.hw && Math.abs(lz) <= b.hd && (y === undefined || y < this.map.terrain(b.x, b.z) + b.h)) return b; } return null; }
+  // A house wall between two points (melee does not pass through walls).
+  wallBetween(ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4); for (let i = 1; i < n; i++) { const t = i / n, b = this.solidAt(ax + (bx - ax) * t, az + (bz - az) * t); if (b && b.k === 'wall') return true; } return false; }
   crampedAt(x, z) { let n = 0; for (const b of this.boxesNear(x, z)) { const dx = x - b.x, dz = z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c; if (Math.abs(lx) < b.hw + 2.6 && Math.abs(lz) < b.hd + 2.6) n++; } return n >= 2; }
   poiAt(x, z, pad = 0) { for (const p of this.map.pois) if (Math.hypot(p.x - x, p.z - z) < p.r + pad) return p; return null; }
   inSanct(x, z) { return this.map.zoneAt(x, z) === Z.SANCT; }
@@ -392,9 +396,9 @@ export class BRSim {
       let inside = false;
       if (area) inside = Math.hypot(o.x - cx, o.z - cz) < area + 0.5 || (d < range + 0.5 && Math.abs(wrap(Math.atan2(dx, dz) - p.aimYaw)) < 1.1);
       else inside = d < range + 0.5 && Math.abs(wrap(Math.atan2(dx, dz) - p.aimYaw)) < 1.05;
-      if (!inside) continue;
+      if (!inside || this.wallBetween(p.x, p.z, o.x, o.z)) continue;
       hits++;
-      this.hit(p, o, dmg, { guardBreak: s.guardBreak && (A.heavy || true), knock: A.launcher || A.finisher ? 8 : A.heavy ? 6 : 2.5, down: A.launcher || A.finisher || (A.heavy && A.fam === 'gada'), fam: A.fam, melee: true, combo: A.combo });
+      this.hit(p, o, dmg, { guardBreak: s.guardBreak && (A.heavy || true), knock: A.launcher || A.finisher ? 9 : A.heavy ? 7 : 3.4, down: A.launcher || A.finisher || (A.heavy && A.fam === 'gada'), fam: A.fam, melee: true, combo: A.combo, heavyHit: A.heavy, fin: A.finisher });
     }
     // gurukul trial dummies
     for (const o of this.map.objectives) if (o.type === 'trial') { const tr = this.objState['trial' + o.id]; if (tr && tr.pid === p.id && this.t < tr.until) for (const d of tr.dummies) if (!d.hit && Math.hypot(d.x - cx, d.z - cz) < range + 1) { d.hit = true; this.ev('spark', { x: d.x, z: d.z, y: this.map.ground(d.x, d.z) + 1.4, c: 0xffe0a0 }); } }
@@ -402,7 +406,7 @@ export class BRSim {
     if (it?.id === 'gada_l' && A.heavy) this.shock(p, cx, cz, 6, 16);
     if (it?.id === 'bhala_l' && A.heavy) { p.vx += fx * 18; p.vz += fz * 18; }
     if (area) this.ev('quake', { x: cx, z: cz, r: area, pid: p.id });
-    if (hits) this.wear(p);
+    if (hits) { this.wear(p); A.hitAny = true; p.lastHitT = this.t; }
   }
   wear(p) { const w = this.weapon(p); if (!w || w.dur == null) return; w.dur--; if (w.dur <= 0) { this.ev('msg', { pid: p.id, msg: `${ITEM[w.id].name} broke!` }); p.weapons[p.cur] = null; } }
   shock(p, x, z, r, dmg) { for (const o of this.players) if (o !== p && o.alive && o.state === 'ground' && Math.hypot(o.x - x, o.z - z) < r) this.hit(p, o, dmg, { knock: 9, down: true }); this.ev('quake', { x, z, r, pid: p.id, big: true }); }
@@ -442,7 +446,7 @@ export class BRSim {
     if (type !== 'zone' && type !== 'drown') def.astra = Math.min(ASTRA_MAX, def.astra + dmg * 0.55);
     if (def.act?.type === 'heal') { def.act = null; }
     this.cancelChannel(def);
-    if (type !== 'zone' && type !== 'drown') { if (!def.blocking) { def.stun = Math.max(def.stun, o.down ? 0.9 : o.heavyHit ? 0.4 : 0.2); if (o.down && !def.boss) { def.downT = 1.05; def.act = null; } else if (o.down && def.boss) def.stun = 0.45; } this.ev('hit', { pid: def.id, by: att?.id, dmg: Math.round(dmg), x: def.x, y: def.y, z: def.z, el: type, fam: o.fam, down: !!o.down, big: !!(o.down || o.big), combo: o.combo || 0 }); }
+    if (type !== 'zone' && type !== 'drown') { if (!def.blocking) { def.stun = Math.max(def.stun, o.down ? 0.9 : o.heavyHit ? 0.4 : 0.2); if (o.down && !def.boss) { def.downT = 1.05; def.act = null; } else if (o.down && def.boss) def.stun = 0.45; } this.ev('hit', { pid: def.id, by: att?.id, dmg: Math.round(dmg), x: def.x, y: def.y, z: def.z, el: type, fam: o.fam, down: !!o.down, big: !!(o.down || o.big), heavy: !!(o.heavyHit || o.fin), melee: !!o.melee, combo: o.combo || 0, blocked: !!def.blocking }); }
     if (def.hp <= 0) this.kill(def, att || this.players.find((q) => q.id === def.lastHitBy), type);
   }
   kill(p, killer, how) {
@@ -778,14 +782,22 @@ class BotBrain {
     this.goal = { x: foe.x - Math.sin(aim) * want + Math.cos(aim) * this.strafe * 3, z: foe.z - Math.cos(aim) * want - Math.sin(aim) * this.strafe * 3, why: 'fight' };
     if (s.rnd() < 0.05) this.strafe *= -1;
     // defend
-    const threat = (foe.act?.type === 'attack' && d < (s.stats(foe).range || 3) + 1.5) || ((foe.act?.type === 'special' || foe.act?.type === 'astra') && d < 12);
+    // React like a fighter, not a machine: a short, skill-based delay before reading a wind-up.
+    const fa = foe.act, react = 0.05 + (1 - this.skill) * 0.16;
+    const threat = (fa?.type === 'attack' && fa.t > react && fa.t < fa.wind + 0.05 && d < (s.stats(foe).range || 3) + 1.5) || ((fa?.type === 'special' || fa?.type === 'astra') && fa.t > react && d < 12);
+    const whiff = fa?.type === 'attack' && fa.t > fa.wind + 0.08 && !fa.hitAny; // recovering from a miss: punish it
     I.block = false;
-    if (threat && s.rnd() < this.skill * (p.shield ? 0.85 : 0.4)) I.block = true;
-    else if (threat && (foe.act.heavy || foe.act.type !== 'attack') && s.rnd() < this.skill * 0.5) I.dodge = true;
+    if (threat && p.st > 12 && s.rnd() < this.skill * (p.shield ? 0.85 : 0.45)) I.block = true;
+    else if (threat && (fa.heavy || fa.type !== 'attack') && s.rnd() < this.skill * 0.55) I.dodge = true;
+    if (p.st < 18 && st.kind !== 'ranged') { this.goal.x -= Math.sin(aim) * 3; this.goal.z -= Math.cos(aim) * 3; } // winded: give ground
     // attack
     if (!I.block && !p.act && p.st > 15) {
       if (st.kind === 'ranged') { if (d < st.range * 0.9 && s.rnd() < 0.35 + this.skill * 0.4) { if (st.ammo && p.arrows + p.arrowsEl <= 0) I.swap = true; else { I.light = s.rnd() > 0.25; I.heavy = !I.light; } } }
-      else if (d < st.range + 0.6 && s.rnd() < 0.45 + this.skill * 0.45) { I.light = s.rnd() > 0.3; I.heavy = !I.light; }
+      else if (d < st.range + 0.6) {
+        const chaining = p.combo > 0 && s.t - (p.lastHitT || -9) < 0.7; // keep a landed chain going
+        const go = whiff ? 0.9 : chaining ? 0.75 + this.skill * 0.2 : 0.4 + this.skill * 0.4;
+        if (s.rnd() < go) { const guardUp = foe.blocking && (st.guardBreak || s.rnd() < 0.5); I.heavy = guardUp || (!chaining && s.rnd() < 0.25); I.light = !I.heavy; }
+      }
     }
   }
   steer(x, z, k = 1) { const p = this.p, dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d < 0.8) { p.input.mx = p.input.mz = 0; return d; } p.input.mx = dx / d * Math.min(1, d / 3) * k; p.input.mz = dz / d * Math.min(1, d / 3) * k; return d; }
@@ -794,14 +806,15 @@ class BotBrain {
     if (!g) { I.mx *= 0.8; I.mz *= 0.8; return; }
     let dx = g.x - p.x, dz = g.z - p.z; const d = Math.hypot(dx, dz);
     if (d < 1) { I.mx = I.mz = 0; return; }
-    dx /= d; dz /= d;
+    const wp = this.s.homes && navThrough(this.s.homes, p.x, p.z, g.x, g.z); // rooms: go round by the doors
+    if (wp) { dx = wp[0] - p.x; dz = wp[1] - p.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; } else { dx /= d; dz /= d; }
     // avoid deep water unless the goal is across it; detour around obstacles when stuck
     const ahead = this.s.map.deep(p.x + dx * 6, p.z + dz * 6) && !this.s.map.deep(g.x, g.z) && !p.swim;
     if (ahead) { const ox = -dz * this.detourDir, oz = dx * this.detourDir; dx = dx * 0.3 + ox; dz = dz * 0.3 + oz; }
     this.stuckT += dt;
     if (this.stuckT > 0.8) { const moved = Math.hypot(p.x - this.last.x, p.z - this.last.z); if (moved < 1.2 && g.why !== 'fight') { this.detour = 1.2; this.detourDir *= -1; } this.stuckT = 0; this.last = { x: p.x, z: p.z }; }
-    if (this.detour > 0) { this.detour -= dt; const ox = -dz * this.detourDir, oz = dx * this.detourDir; dx = dx * 0.2 + ox; dz = dz * 0.2 + oz; }
-    const l = Math.hypot(dx, dz) || 1, k = Math.min(1, d / 2.5);
+    if (this.detour > 0) { this.detour -= dt; const ox = -dz * this.detourDir, oz = dx * this.detourDir; dx = dx * (wp ? 0.5 : 0.2) + ox; dz = dz * (wp ? 0.5 : 0.2) + oz; }
+    const l = Math.hypot(dx, dz) || 1, k = wp ? 1 : Math.min(1, d / 2.5);
     I.mx = dx / l * k; I.mz = dz / l * k;
     if (!this.foe) p.aimYaw = Math.atan2(dx, dz);
   }

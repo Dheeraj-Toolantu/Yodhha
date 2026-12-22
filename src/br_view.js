@@ -7,6 +7,7 @@ import { BRWorld } from './br_world.js';
 import { FAMILIES, ITEM, TIER, ELEMENTS, FEATURE, THEMES, TRADES, weaponStats, LOOT_RULES, SIGNATURES, ASTRA_MAX } from './br_rules.js';
 import { PLANE_Y } from './br_sim.js';
 import { Z } from './br_mapgen.js';
+import { itemModel, modelPose, itemTag } from './br_items.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,6 +60,8 @@ export class BRView {
     this.camYaw = Math.atan2(sim.flight.dx, sim.flight.dz); this.camPitch = 0.25; this.camDist = 7; this.camPos = new THREE.Vector3(0, PLANE_Y + 10, 0);
     this.prevBtn = {}; this.t = 0; this.discovered = new Set(); this.mapMarker = null;
     this.buildPlane(); this.buildLootPool(); this.buildGlider();
+    // Lock-on marker under the foe your attacks will snap to.
+    this.lockRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.95, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a4a, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false })); this.lockRing.renderOrder = 4; this.lockRing.visible = false; this.scene.add(this.lockRing);
     this.bindControls();
     this.cam.far = 2600; this.cam.updateProjectionMatrix();
     this.bindHud();
@@ -67,7 +70,7 @@ export class BRView {
     for (const pp of this.puppets.values()) pp.f.dispose(); this.puppets.clear();
     for (const m of this.projMeshes.values()) this.scene.remove(m); this.projMeshes.clear();
     for (const d of this.decals) { this.scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); }
-    this.scene.remove(this.plane, this.lootGroup, this.glider); this.world.dispose(); if (this.g.brStage === this.world) { this.g.brStage = null; this.g.applyGrade?.(); }
+    this.cam.fov = 50; this.cam.updateProjectionMatrix(); this.scene.remove(this.plane, this.lootGroup, this.glider, this.lockRing); this.world.dispose(); if (this.g.brStage === this.world) { this.g.brStage = null; this.g.applyGrade?.(); }
     this.cam.far = 420; this.cam.updateProjectionMatrix();
     this.unbind?.(); document.exitPointerLock?.();
     $('#brLabels').innerHTML = '';
@@ -88,20 +91,16 @@ export class BRView {
   }
   buildLootPool() {
     this.lootGroup = new THREE.Group(); this.scene.add(this.lootGroup);
-    const G = this.lootGeo = {
-      sword: new THREE.BoxGeometry(0.1, 1.1, 0.05), gada: new THREE.SphereGeometry(0.26, 10, 8), dhal: new THREE.CylinderGeometry(0.42, 0.42, 0.08, 18).rotateX(Math.PI / 2), bhala: new THREE.ConeGeometry(0.08, 1.4, 6),
-      bow: new THREE.TorusGeometry(0.45, 0.035, 6, 18, Math.PI), chakra: new THREE.TorusGeometry(0.3, 0.05, 6, 20), staff: new THREE.CylinderGeometry(0.04, 0.04, 1.4, 6), relic: new THREE.IcosahedronGeometry(0.3, 0),
-      armour: new THREE.BoxGeometry(0.6, 0.6, 0.25), heal: new THREE.SphereGeometry(0.2, 10, 8), stam: new THREE.SphereGeometry(0.18, 10, 8), ammo: new THREE.CylinderGeometry(0.12, 0.12, 0.7, 6), coin: new THREE.CylinderGeometry(0.22, 0.22, 0.06, 14).rotateX(Math.PI / 2),
-      mat: new THREE.DodecahedronGeometry(0.22, 0), scroll: new THREE.CylinderGeometry(0.08, 0.08, 0.55, 8).rotateZ(Math.PI / 2), ward: new THREE.OctahedronGeometry(0.25, 0), fists: new THREE.SphereGeometry(0.2),
-    };
-    this.lootMats = {}; for (const t of Object.values(TIER)) this.lootMats[t.id] = new THREE.MeshStandardMaterial({ color: t.color, emissive: t.color, emissiveIntensity: t.rank >= 2 ? 0.9 : 0.35, metalness: 0.4, roughness: 0.4 });
     const beamGeo = new THREE.CylinderGeometry(0.12, 0.3, 14, 8, 1, true).translate(0, 7, 0);
+    const ringGeo = new THREE.RingGeometry(0.55, 0.7, 28).rotateX(-Math.PI / 2), discGeo = new THREE.CircleGeometry(0.55, 28).rotateX(-Math.PI / 2);
     this.lootPool = [];
     for (let i = 0; i < 70; i++) {
-      const g = new THREE.Group(); const m = new THREE.Mesh(G.relic, this.lootMats.common); m.position.y = 0.7; g.add(m);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false })); ring.position.y = 0.05; g.add(ring);
+      const g = new THREE.Group(), holder = new THREE.Group(); g.add(holder);
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false })); ring.position.y = 0.06; g.add(ring);
+      const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false })); disc.position.y = 0.05; g.add(disc);
       const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); g.add(beam);
-      g.visible = false; this.lootGroup.add(g); this.lootPool.push({ g, m, ring, beam, lid: 0 });
+      const tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false })); tag.scale.set(1.7, 0.37, 1); tag.position.y = 1.85; tag.renderOrder = 5; g.add(tag);
+      g.visible = false; this.lootGroup.add(g); this.lootPool.push({ g, holder, models: new Map(), m: null, ring, disc, beam, tag, lid: 0, id: null });
     }
   }
   assignLoot() {
@@ -112,8 +111,14 @@ export class BRView {
       const e = near[i]; if (!e) { s.g.visible = false; s.lid = 0; return; }
       const l = e[1], it = ITEM[l.item.id], t = TIER[it.tier];
       s.g.visible = true; s.lid = l.lid; s.g.position.set(l.x, l.y, l.z);
-      s.m.geometry = this.lootGeo[kindOf(it)] || this.lootGeo.relic; s.m.material = this.lootMats[it.tier];
-      s.ring.material.color.set(t.color); s.beam.visible = t.rank >= 2; s.beam.material.color.set(t.color);
+      if (s.id !== it.id) { // swap in this item's own model
+        s.id = it.id; const el = it.el ? ELEMENTS[it.el]?.color : null, mk = it.id;
+        let m = s.models.get(mk); if (!m) { m = itemModel(it, el); const pose = modelPose(m.userData.key); m.userData.pose = pose; m.scale.setScalar(pose.scale); m.rotation.z = pose.tilt; s.models.set(mk, m); s.holder.add(m); }
+        for (const o of s.models.values()) o.visible = o === m; s.m = m;
+        s.tag.material.map = itemTag(it, t.color); s.tag.material.needsUpdate = true;
+      }
+      s.ring.material.color.set(t.color); s.disc.material.color.set(t.color); s.beam.visible = t.rank >= 1; s.beam.material.color.set(t.color); s.beam.material.opacity = t.rank >= 2 ? 0.3 : 0.14;
+      s.dist = e[0];
     });
   }
 
@@ -221,12 +226,21 @@ export class BRView {
     switch (e.type) {
       case 'hit': {
         const p = pl(e.pid), by = pl(e.by); if (!p) break;
-        if ((by?.local || mine) && e.el === 'phys' || e.big) { if (near(e.x, e.z, 30)) this.hitstop = Math.max(this.hitstop || 0, e.big ? 0.09 : 0.045); }
-        if (e.big && near(e.x, e.z, 25)) { this.g.cam.shake?.(e.down ? 0.28 : 0.15); fx.burst(at(p), by?.local ? 0x3ab0ff : 0xffc070, 1.6, 0.2); }
+        const involved = by?.local || mine, phys = e.el === 'phys', weight = e.down ? 3 : e.heavy || e.dmg >= 20 ? 2 : 1;
+        // Weight: a frozen beat, a camera kick and a burst on every blow you deal or take.
+        if (involved && (phys || e.big) && near(e.x, e.z, 30)) { this.hitstop = Math.max(this.hitstop || 0, [0, 0.06, 0.1, 0.14][weight]); this.g.cam.shake?.([0, 0.07, 0.16, 0.3][weight] * (mine ? 1.2 : 1)); this.punch = Math.max(this.punch || 0, weight * 0.35); }
+        else if (e.big && near(e.x, e.z, 25)) this.g.cam.shake?.(e.down ? 0.2 : 0.1);
+        if (near(e.x, e.z, 35) && phys && by) {
+          const ip = V.set((p.x * 2 + by.x) / 3, this.map.ground(p.x, p.z) + 1.25, (p.z * 2 + by.z) / 3);
+          fx.burst(ip, mine ? 0xff5a4a : by?.local ? 0x7ad0ff : 0xffd8a0, 0.7 + weight * 0.35, 0.12 + weight * 0.03);
+          if (weight >= 2) { fx.flash(ip, 0xffe0b0, 18 + weight * 10, 0.12); fx.ring(V2.set(p.x, this.map.ground(p.x, p.z) + 0.12, p.z), 0xffe0b0, 1.6 + weight * 0.6, 0.3); }
+          if (e.down || e.heavy) fx.dust(V2.set(p.x, this.map.ground(p.x, p.z) + 0.1, p.z), 10 + weight * 6, 0xb89a7a, 1.2);
+          if (e.melee) au.play(e.fam === 'gada' || e.fam === 'fists' ? 'thud' : 'clang', weight >= 2 ? 1.4 : 1);
+        }
         if (by?.local && e.el !== 'zone') this.comboHit();
         const pp = this.puppets.get(p.id); if (pp) { pp.f.flash = 1; pp.f.flashC = new THREE.Color(by?.local ? 0x7ad0ff : e.el === 'fire' ? 0xff7a2a : e.el === 'thunder' ? 0xc9a6ff : 0xffb0a0); }
         if (near(e.x, e.z)) { fx.sparks(at(p), by?.local ? 0x3ab0ff : 0xffa060, 14, 5, 0.09); au.play('hit', e.dmg > 15 ? 2 : 1); }
-        if (by?.local) this.popDamage(p, e.dmg, e.el);
+        if (by?.local) this.popDamage(p, e.dmg, e.el, weight); else if (mine && e.dmg >= 1) this.popDamage(p, e.dmg, 'self', 1);
         if (mine) { this.g.screenFlash?.(0.12); this.hurtT = 0.5; this.hurtDir = by ? Math.atan2(by.x - p.x, by.z - p.z) : null; }
         break;
       }
@@ -263,7 +277,7 @@ export class BRView {
       case 'kill': {
         const p = pl(e.pid), by = pl(e.by);
         if (p && near(p.x, p.z, 60)) au.play('ko');
-        if (by?.local && p) this.g.banner(`<span style="font-size:.3em;display:block">Defeated ${esc(p.name)}</span>`, 1600);
+        if (by?.local && p) { this.g.banner(`<span style="font-size:.3em;display:block">Defeated ${esc(p.name)}</span>`, 1600); this.hitstop = 0.22; this.punch = 1.6; this.g.cam.shake?.(0.35); fx.burst(at(p), 0xffd23a, 2.4, 0.3); fx.flash(at(p), 0xffe8a0, 60, 0.25); au.play('boom'); }
         if (mine) this.onLocalDeath(by, e);
         break;
       }
@@ -294,9 +308,9 @@ export class BRView {
     const pp = this.puppets.get(p.id); if (!pp) return;
     this.sayings = (this.sayings || []).filter((s) => s.t > 0); this.sayings.push({ p, text, t: 1.4 });
   }
-  popDamage(p, dmg, el) {
+  popDamage(p, dmg, el, weight = 1) {
     const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.4, p.z).project(this.cam); if (v.z > 1) return;
-    const d = document.createElement('div'); d.className = 'pop brdmg'; d.textContent = Math.max(1, dmg); d.style.color = el === 'fire' ? '#ff8a3a' : el === 'thunder' ? '#d2b4ff' : '#fff2c0';
+    const d = document.createElement('div'); d.className = 'pop brdmg' + (weight >= 2 ? ' big' : '') + (el === 'self' ? ' self' : ''); d.textContent = (el === 'self' ? '-' : '') + Math.max(1, dmg) + (weight >= 3 ? '!' : ''); d.style.color = el === 'self' ? '#ff5a5a' : el === 'fire' ? '#ff8a3a' : el === 'thunder' ? '#d2b4ff' : weight >= 2 ? '#ffd23a' : '#fff2c0';
     d.style.left = ((v.x + 1) / 2 * innerWidth + (Math.random() - 0.5) * 30) + 'px'; d.style.top = ((1 - v.y) / 2 * innerHeight) + 'px'; document.body.appendChild(d); setTimeout(() => d.remove(), 900);
   }
   toast(html) { const t = $('#brToast'); const el = document.createElement('div'); el.innerHTML = html; t.prepend(el); setTimeout(() => el.remove(), 3200); while (t.children.length > 4) t.lastChild.remove(); }
@@ -369,6 +383,7 @@ export class BRView {
     }
     if (best) { aimYaw = Math.atan2(best.x - P.x, best.z - P.z); const d = Math.hypot(best.x - P.x, best.z - P.z); aimDist = d; if (ranged) aimPitch = Math.atan2(best.y + 1.1 - (P.y + 1.4), d) + d * 0.003; }
     this.aimTarget = best;
+    const lr = this.lockRing; if (lr) { lr.visible = !!best && !ranged && P.state === 'ground'; if (best) { lr.position.set(best.x, this.map.ground(best.x, best.z) + 0.1, best.z); lr.scale.setScalar(1 + Math.sin(this.t * 8) * 0.06); lr.rotation.y += dt * 2; } }
     P.aimYaw = aimYaw; P.aimPitch = aimPitch; I.aimDist = aimDist;
     return out;
   }
@@ -387,10 +402,14 @@ export class BRView {
   updateCamera(dt) {
     const P = this.focus(), sim = this.sim, cam = this.cam;
     let tx, ty, tz, dist = this.camDist;
+    // Indoors: lift the roof and swing the camera up over the walls so the room reads from above.
+    const home = P.state === 'ground' && P.alive !== false ? sim.homes?.at(P.x, P.z, -0.05) : null; this.world.setInside(home);
+    this.indoorK = THREE.MathUtils.damp(this.indoorK || 0, home ? 1 : 0, 6, dt);
     if (P.state === 'plane') { const pp = sim.planePos(); tx = pp.x; ty = pp.y; tz = pp.z; dist = 34; }
     else if (P.state === 'fall') { tx = P.x; ty = P.y + 2; tz = P.z; dist = 12; }
     else { tx = P.x; ty = (P.swim ? -0.4 : this.map.ground(P.x, P.z) + Math.max(0, P.y - this.map.ground(P.x, P.z))) + 1.75; tz = P.z; }
-    const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
+    const pitch = THREE.MathUtils.lerp(this.camPitch, Math.max(this.camPitch, 0.7), this.indoorK); dist = THREE.MathUtils.lerp(dist, Math.min(dist, 6), this.indoorK);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const fx = Math.sin(this.camYaw) * cp, fz = Math.cos(this.camYaw) * cp;
     const sh = P.state === 'ground' ? 0.85 : 0;
     const rx = -Math.cos(this.camYaw), rz = Math.sin(this.camYaw); // screen right
@@ -400,6 +419,8 @@ export class BRView {
     this.camPos.x += (x - this.camPos.x) * k; this.camPos.y += (y - this.camPos.y) * k; this.camPos.z += (z - this.camPos.z) * k;
     if (P.state === 'plane' || this.camSnap) { this.camPos.set(x, y, z); this.camSnap = false; }
     cam.position.copy(this.camPos);
+    // FOV kick on heavy blows (eases back).
+    this.punch = Math.max(0, (this.punch || 0) - dt * 4); const fov = 50 - this.punch * 4; if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.g.cam.shakeA > 0.001) { const s = this.g.cam.shakeA * 0.2; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; this.g.cam.shakeA *= Math.exp(-dt * 9); }
     cam.lookAt(tx + rx * sh * 0.5, ty + 0.2 - (P.state === 'ground' ? 0 : 1), tz + rz * sh * 0.5);
     this.world.follow(V.set(tx, ty, tz));
@@ -407,14 +428,18 @@ export class BRView {
 
   // ---------------------------------------------------------------- frame
   update(dt) {
-    this.t += dt; for (const sy of this.sayings || []) sy.t -= dt;
+    this.t += dt; if (this.lockRing && !this.local?.alive) this.lockRing.visible = false; for (const sy of this.sayings || []) sy.t -= dt;
     const sim = this.sim, P = this.local;
     // vimana
     const pp = sim.planePos(); this.plane.visible = sim.phase === 'plane' || !pp.done;
     this.plane.position.set(pp.x, pp.y - 4, pp.z); this.plane.rotation.y = Math.atan2(sim.flight.dx, sim.flight.dz);
     this.updatePuppets(dt); this.updateProj(); this.updateDecals(dt);
     if ((this.lootT = (this.lootT || 0) - dt) <= 0) { this.lootT = 0.25; this.assignLoot(); }
-    for (const s of this.lootPool) if (s.g.visible) { s.m.rotation.y += dt * 1.6; s.m.position.y = 0.7 + Math.sin(this.t * 2 + s.lid) * 0.12; }
+    { const c = this.focus(); for (const s of this.lootPool) if (s.g.visible && s.m) {
+      const pose = s.m.userData.pose; s.holder.rotation.y += dt * 1.3; s.holder.position.y = pose.y + Math.sin(this.t * 2 + s.lid) * 0.1;
+      const d = Math.hypot(s.g.position.x - c.x, s.g.position.z - c.z); s.tag.visible = d < 7.5; s.tag.material.opacity = Math.min(1, (7.5 - d) / 2.5);
+      s.ring.scale.setScalar(1 + Math.sin(this.t * 3 + s.lid) * 0.08);
+    } }
     this.world.setBarrier(sim.zone.x, sim.zone.z, sim.zone.r);
     this.world.update(dt, this.g.fx, this.cam.position);
     this.updateCamera(dt);
