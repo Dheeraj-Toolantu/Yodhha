@@ -69,7 +69,7 @@ function exitFullscreen() { try { (document.exitFullscreen || document.webkitExi
 
 // ------------------------------------------------------------------ save data
 const SAVE_KEY = 'yoddha.save.v1';
-const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2 } });
+const DEFAULT_SAVE = () => ({ xp: 0, mastery: {}, ach: {}, story: { done: false, best: 0 }, stats: { wins: 0, matches: 0, parries: 0 }, settings: { music: 0.6, sfx: 0.85, quality: 'auto', shake: true, touch: 'auto', opacity: 0.85, size: 1, time: 60, rounds: 2, adaptive: true, brDay: true } });
 function loadSave() {
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s) { const d = DEFAULT_SAVE(); return { ...d, ...s, settings: { ...d.settings, ...s.settings }, stats: { ...d.stats, ...s.stats }, story: { ...d.story, ...s.story } }; } } catch (e) {}
   return DEFAULT_SAVE();
@@ -167,7 +167,22 @@ class Game {
       low: { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 },
       medium: { pr: Math.min(devicePixelRatio, 1.5), shadows: 1024, bloom: true, grade: true, detail: 1 },
       high: { pr: Math.min(devicePixelRatio, 2), shadows: 2048, bloom: true, grade: true, detail: 2 },
-    }[q];
+      ultra: { pr: Math.min(devicePixelRatio, 2.5), shadows: 4096, bloom: true, grade: true, detail: 2, ultra: true },
+    }[q] || { pr: 1, shadows: 0, bloom: false, grade: false, detail: 0 };
+  }
+  // Adaptive resolution: if frames run slow for a few seconds the render scale steps down (never
+  // below 60% of the preset), and climbs back when there is headroom. Settings stay as chosen.
+  adaptRes(dt) {
+    if (this.save.settings.adaptive === false || !this.q) return;
+    const A = (this.adapt ||= { acc: 0, n: 0, k: 1 }); A.acc += dt; A.n++;
+    if (A.acc < 2.5) return;
+    const ms = (A.acc / A.n) * 1000; A.acc = 0; A.n = 0;
+    let k = A.k;
+    if (ms > 26 && k > 0.6) k = Math.max(0.6, k - 0.15);
+    else if (ms < 15 && k < 1) k = Math.min(1, k + 0.1);
+    if (k === A.k) return;
+    A.k = k; const pr = Math.max(0.6, this.q.pr * k);
+    this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr); this.composer.setSize(innerWidth, innerHeight);
   }
   initRenderer() {
     const canvas = $('#gl');
@@ -308,7 +323,7 @@ class Game {
     // Settings fields
     const S = this.save.settings;
     const bind = (id, key, num) => { const el = $(id); const v = S[key]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; el.oninput = el.onchange = () => { S[key] = el.type === 'checkbox' ? el.checked : num ? +el.value : el.value; this.persist(); this.applySettings(key === 'quality'); }; };
-    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch');
+    bind('#sMusic', 'music', 1); bind('#sSfx', 'sfx', 1); bind('#sQuality', 'quality'); bind('#sShake', 'shake'); bind('#sTouch', 'touch'); bind('#sAdaptive', 'adaptive'); bind('#sBrDay', 'brDay');
     bind('#sOpacity', 'opacity', 1); bind('#sSize', 'size', 1); bind('#sTime', 'time', 1); bind('#sRounds', 'rounds', 1);
     $('#sReset').onclick = () => this.confirm('Reset all progress?', 'Your level, mastery, unlocked colours and achievements will be cleared. Settings are kept.', () => { const s = this.save.settings; this.save = DEFAULT_SAVE(); this.save.settings = s; this.persist(); this.refreshProfile(); });
     this.checkRotate();
@@ -900,6 +915,7 @@ class Game {
       this.br.frame(dt);
       if (this.grade) this.grade.uniforms.uT.value = t / 1000;
       this.composer.render();
+      this.adaptRes(dt);
       return;
     }
     const ts = this.paused ? 0 : this.timeScale;

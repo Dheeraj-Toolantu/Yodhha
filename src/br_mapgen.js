@@ -168,16 +168,54 @@ function buildOnce(F, opts, qualityName, seed) {
     stampLine(map, pts, w / 2, (k) => { if (map.zone[k] === Z.WATER) { if (on('bridge')) map.road[k] = RD.BRIDGE; } else if (map.road[k] < code || map.road[k] === RD.BRIDGE) map.road[k] = map.road[k] === RD.BRIDGE ? RD.BRIDGE : code; });
   }
 
-  // 2. height field
-  const noise = valueNoise(seed ^ 0x9e37);
+  // 2. height field: the real ground (elevation tiles) where we have it, shaped into natural
+  // landforms: rolling hills, ridges and valleys, a mountain rim at the edge of the world, and
+  // gentle banks down to the water. Towns and roads are kept walkable.
+  const noise = valueNoise(seed ^ 0x9e37), noise2 = valueNoise(seed ^ 0x51ed), noise3 = valueNoise(seed ^ 0x2b79);
   const dist = waterDistance(map, 7);
+  const E = F.elev && F.elev.h?.length === F.elev.n * F.elev.n ? F.elev : null;
+  let realAt = null, realRange = 0;
+  if (E) {
+    const sorted = E.h.slice().sort((a, b) => a - b), lowRef = sorted[Math.floor(sorted.length * 0.12)], n1 = E.n - 1;
+    realRange = sorted[Math.floor(sorted.length * 0.97)] - lowRef;
+    // Real relief keeps its shape but is scaled to fit the battlefield: 5 km of land is drawn on
+    // 2 km, so a little exaggeration for gentle places and a cap for mountain towns.
+    const amp = Math.min(48, Math.max(0, realRange) * s * 1.4), lift = amp / Math.max(1, realRange);
+    realAt = (x, z) => {
+      const u = Math.min(n1, Math.max(0, (x / s / E.size + 0.5) * n1)), v = Math.min(n1, Math.max(0, (z / s / E.size + 0.5) * n1));
+      const i0 = Math.min(n1 - 1, Math.floor(u)), j0 = Math.min(n1 - 1, Math.floor(v)), fx = u - i0, fz = v - j0, H = E.h;
+      const e = (H[j0 * E.n + i0] * (1 - fx) + H[j0 * E.n + i0 + 1] * fx) * (1 - fz) + (H[(j0 + 1) * E.n + i0] * (1 - fx) + H[(j0 + 1) * E.n + i0 + 1] * fx) * fz;
+      const r = Math.max(0, e - lowRef) * lift; return r > amp ? amp + 8 * Math.tanh((r - amp) / 8) : r; // peaks above the 97th percentile are softened, not clipped
+    };
+  }
+  map.relief = { real: !!E, realRangeM: Math.round(realRange) };
+  const natK = E ? Math.min(1, Math.max(0.3, 1 - realRange / 30)) : 1; // flat real places still get natural ground
+  const flatten = { [Z.BAZAAR]: 0.35, [Z.FORGE]: 0.35, [Z.COLOSSEUM]: 0.15, [Z.VILLAGE]: 0.6, [Z.SANCT]: 0.55 };
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const k = j * N + i, x = map.cx(i), z = map.cx(j);
-    let h = 0.9 + noise(x / 140, z / 140) * 2.6;
+    let h;
     if (map.zone[k] === Z.WATER) h = -2.6 - noise(x / 40, z / 40) * 0.8;
-    else h = 0.35 + (h - 0.35) * smooth(0, 6, dist[k]);
-    if (map.road[k] && map.road[k] !== RD.BRIDGE) h = h * 0.85 + 0.15; // roads sit a touch flatter
+    else {
+      const rolling = (noise(x / 260, z / 260) - 0.45) * 9;                          // broad hills and hollows
+      const r1 = 1 - Math.abs(noise2(x / 110, z / 110) * 2 - 1), ridge = r1 * r1 * r1 * 7; // sharp ridgelines
+      const bumps = (noise3(x / 38, z / 38) - 0.5) * 1.4;                              // small undulation
+      let nat = (rolling + ridge * smooth(0.35, 0.7, noise(x / 500 + 7, z / 500 + 3)) + bumps) * natK * (flatten[map.zone[k]] ?? 1);
+      const edge = H2 - Math.max(Math.abs(x), Math.abs(z)); // mountains rise at the edge of the world
+      if (edge < 170) { const t = 1 - edge / 170; nat += t * t * (14 + noise2(x / 90, z / 90) * 26) * (0.6 + 0.4 * r1); }
+      h = 1.2 + Math.max(-0.6, nat) + (realAt ? realAt(x, z) : 0);
+      h = 0.35 + (h - 0.35) * smooth(0, 7, dist[k]); // banks slope down to the water
+      if (map.road[k] && map.road[k] !== RD.BRIDGE) h = h * 0.92 + 0.08;
+    }
     map.h[k] = h;
+  }
+  // Two smoothing passes over land so slopes stay walkable (elevation data is coarse and steppy).
+  for (let pass = 0; pass < 2; pass++) {
+    const src = map.h.slice();
+    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+      const k = j * N + i; if (map.zone[k] === Z.WATER) continue;
+      let a = 0, c = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const q = k + dj * N + di; if (map.zone[q] === Z.WATER) continue; a += src[q]; c++; }
+      map.h[k] = Math.max(0.35, a / c);
+    }
   }
   // Narrow streams are shallow enough to wade.
   for (const r of map.rivers) if (r.w <= 5) stampLine(map, r.pts, r.w / 2, (k) => { map.h[k] = Math.max(map.h[k], -0.45); });
@@ -317,6 +355,7 @@ function buildOnce(F, opts, qualityName, seed) {
   let homeSeq = 0;
   const addHome = (o) => {
     const st = { k: 'house', solid: false, walk: true, h: WALL_H, ...o }; let clash = false;
+    if (Math.max(Math.abs(st.x), Math.abs(st.z)) > H2 - 14) return null; // never against the world's edge
     boxCells(map, st, 1.2, (k) => { if (map.block[k] || map.home[k] || map.road[k] || map.h[k] < WADE + 0.3 || map.zone[k] === Z.WATER) clash = true; });
     if (clash) return null;
     const plan = planHome(R, st.w, st.d, st.side || 1, !!st.big); Object.assign(st, plan);
@@ -451,6 +490,8 @@ function validate(map, opts, qualityName, seed) {
     return { status: 'fail', fatal: true, checks };
   }
   add('land', 'Enough land to fight on', 'pass', `${Math.round(landShare * 100)}% land`);
+  { let lo = Infinity, hi = -Infinity; for (let k = 0; k < total; k++) if (map.h[k] >= WADE) { lo = Math.min(lo, map.h[k]); hi = Math.max(hi, map.h[k]); }
+    add('terrain', 'Natural ground with real height', 'pass', `${map.relief?.real ? `real elevation (${map.relief.realRangeM} m of relief in the area)` : 'no elevation data: natural hills and valleys'}; ${Math.round(hi - lo)} m from the lowest bank to the highest ridge`); }
 
   // Budgets first (repairs thin decoration), so later checks see the final layout.
   const B = V.budget[qualityName] || V.budget.high; const before = { s: map.structures.length, t: map.trees.length, p: map.props.length };

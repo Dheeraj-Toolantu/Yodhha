@@ -50,7 +50,8 @@ const FLAME = new THREE.ConeGeometry(0.3, 1, 6).translate(0, 0.5, 0);
 function mat(color, o = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...o }); }
 
 export class BRWorld {
-  constructor(scene, map, q) {
+  constructor(scene, map, q, opts = {}) {
+    this.opts = opts;
     this.scene = scene; this.map = map; this.q = q; this.group = new THREE.Group(); scene.add(this.group);
     this.theme = THEMES[map.theme] || THEMES.itihasa;
     const L = this.look = { ...LOOK, ...(this.theme.look || {}) };
@@ -98,18 +99,16 @@ export class BRWorld {
           vec3 d = normalize(vD); float h = clamp(d.y, 0.0, 1.0);
           vec3 c = mix(hor, top, pow(h, 0.5));
           float s = max(dot(d, sun), 0.0);
-          if (night > 0.5) {
+          { // stars and moon fade in with the night; the sun by day
             vec3 q = floor(d*380.0); float st = step(0.9972, h3(q));
-            c += vec3(st) * (0.55 + 0.45*sin(uT*2.0 + h3(q+1.0)*40.0)) * smoothstep(0.03, 0.35, d.y);
-            c += sunC * (smoothstep(0.9988, 0.9991, s)*2.2 + pow(s, 40.0)*0.35 + pow(s, 6.0)*0.08);
-          } else {
-            c += sunC * (smoothstep(0.9994, 0.9997, s)*5.0 + pow(s, 12.0)*0.35 + pow(s, 3.0)*0.12);
+            c += vec3(st) * (0.55 + 0.45*sin(uT*2.0 + h3(q+1.0)*40.0)) * smoothstep(0.03, 0.35, d.y) * smoothstep(0.4, 0.9, night);
+            c += sunC * mix(smoothstep(0.9994, 0.9997, s)*5.0 + pow(s, 12.0)*0.35 + pow(s, 3.0)*0.12, smoothstep(0.9988, 0.9991, s)*2.2 + pow(s, 40.0)*0.35 + pow(s, 6.0)*0.08, step(0.5, night));
           }
           if (clouds > 0.0) {
             vec2 uv = d.xz / (d.y + 0.3) * 1.2 + vec2(uT*0.006, uT*0.002);
             float cl = n2(uv*2.0)*0.55 + n2(uv*5.3)*0.3 + n2(uv*11.0)*0.15;
             cl = smoothstep(0.62 - clouds*0.18, 0.92, cl) * smoothstep(0.07, 0.32, d.y);
-            vec3 cc = mix(hor, vec3(1.0), 0.55) * (night > 0.5 ? 0.18 : 1.0) + sunC*pow(s, 4.0)*0.3;
+            vec3 cc = mix(hor, vec3(1.0), 0.55) * mix(1.0, 0.18, night) + sunC*pow(s, 4.0)*0.3;
             c = mix(c, cc, cl * 0.85);
           }
           if (d.y < 0.0) c = hor * 0.85;
@@ -119,11 +118,53 @@ export class BRWorld {
     sky.scale.setScalar(2400); sky.frustumCulled = false; sky.renderOrder = -1; this.sky = sky; this.group.add(sky);
     const far = (this.q.detail >= 2 ? 760 : this.q.detail === 1 ? 560 : 400) * L.fog[1];
     this.scene.fog = new THREE.Fog(T.fog, L.fog[0], far);
-    const hemi = new THREE.HemisphereLight(L.hemi[0], L.hemi[1], L.hemi[2]); this.group.add(hemi);
+    const hemi = this.hemi = new THREE.HemisphereLight(L.hemi[0], L.hemi[1], L.hemi[2]); this.group.add(hemi);
     const sun = this.sun = new THREE.DirectionalLight(L.sun[0], L.sun[1]);
     this.sunOff = sd.clone().multiplyScalar(120); sun.position.copy(this.sunOff);
     if (this.q.shadows) { sun.castShadow = true; sun.shadow.mapSize.set(this.q.shadows, this.q.shadows); const c = sun.shadow.camera; c.left = c.bottom = -70; c.right = c.top = 70; c.near = 1; c.far = 320; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.6; }
     this.group.add(sun); this.group.add(sun.target);
+    this.initCycle(T, L, sd);
+  }
+  // Day and night: the theme's light is the daytime reference; the sun crosses the sky (one day per
+  // DAY seconds), sets in orange, and the moon takes over with cool light, stars and darker fog.
+  // Night themes keep their fixed night.
+  initCycle(T, L, sd) {
+    const on = this.opts?.dayCycle !== false && !L.night;
+    const el = Math.asin(Math.min(1, Math.max(-1, sd.y)));
+    this.cyc = { on, DAY: 960, p0: 0.25 + (el / (Math.PI / 2)) * 0.25 + 0.1, az0: Math.atan2(sd.z, sd.x),
+      top: new THREE.Color(T.top), hor: new THREE.Color(T.horizon), fog: new THREE.Color(T.fog), sunC: new THREE.Color(L.sun[0]), sunI: L.sun[1],
+      h0: new THREE.Color(L.hemi[0]), h1: new THREE.Color(L.hemi[1]), hI: L.hemi[2],
+      nTop: new THREE.Color(0x070c22), nHor: new THREE.Color(0x1a2646), nFog: new THREE.Color(0x141c34), moon: new THREE.Color(0xa8bcff), dusk: new THREE.Color(0xff8a48), c: new THREE.Color() };
+    this.timeOfDay = on ? this.cyc.p0 % 1 : L.night ? 0 : 0.5;
+  }
+  stepCycle() {
+    const C = this.cyc; if (!C?.on) return;
+    const p = (C.p0 + this.t / C.DAY) % 1, e = Math.sin((p - 0.25) * Math.PI * 2); this.timeOfDay = p;
+    const day = THREE.MathUtils.smoothstep(e, -0.1, 0.18), dusk = Math.exp(-(((e - 0.04) / 0.16) ** 2)), az = C.az0 + (p - 0.5) * Math.PI;
+    const ce = Math.sqrt(Math.max(0, 1 - e * e)), sunV = this.tv.set(Math.cos(az) * ce, e, Math.sin(az) * ce);
+    const lightDir = day > 0.35 ? sunV.clone() : sunV.clone().multiplyScalar(-1); if (lightDir.y < 0.12) lightDir.y = 0.12; lightDir.normalize();
+    this.sunOff.copy(lightDir).multiplyScalar(120); this.sunDir = lightDir;
+    const u = this.sky.material.uniforms, c = C.c;
+    u.sun.value.copy(lightDir); u.night.value = 1 - day;
+    u.sunC.value.copy(C.sunC).lerp(C.dusk, dusk * 0.75).lerp(C.moon, 1 - day);
+    u.top.value.copy(C.nTop).lerp(c.copy(C.top).lerp(C.dusk, dusk * 0.25), day);
+    u.hor.value.copy(C.nHor).lerp(c.copy(C.hor).lerp(C.dusk, dusk * 0.55), day);
+    this.scene.fog.color.copy(C.nFog).lerp(c.copy(C.fog).lerp(C.dusk, dusk * 0.35), day); this.hazeC?.copy(this.scene.fog.color);
+    this.sun.color.copy(C.sunC).lerp(C.dusk, dusk * 0.7).lerp(C.moon, 1 - day);
+    this.sun.intensity = C.sunI * (0.28 + 0.72 * day) * (1 - dusk * 0.25) * (this.flashK ? 1 + this.flashK * 3 : 1);
+    this.hemi.color.copy(C.h0).lerp(C.moon, (1 - day) * 0.6); this.hemi.groundColor.copy(C.h1).multiplyScalar(0.5 + 0.5 * day);
+    this.hemi.intensity = C.hI * (0.45 + 0.55 * day) * (this.flashK ? 1 + this.flashK * 2.5 : 1);
+    this.night = 1 - day;
+  }
+  // Thunderstorms in the rains: a flash over the land, a bolt in the distance, thunder after the delay.
+  stepStorm(dt, camPos) {
+    if (this.flashK) { this.flashK = Math.max(0, this.flashK - dt * 5); if (!this.cyc?.on) { this.hemi.intensity = this.look.hemi[2] * (1 + this.flashK * 2.5); } }
+    if (this.look.weather !== 'rain' || !camPos) return;
+    this.stormT = (this.stormT ?? 6 + Math.random() * 10) - dt;
+    if (this.stormT > 0) return;
+    this.stormT = 9 + Math.random() * 22;
+    const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 160, x = camPos.x + Math.cos(a) * d, z = camPos.z + Math.sin(a) * d;
+    this.flashK = 1; this.hooks?.lightning?.({ x, z, y: this.map.terrain(x, z), delay: d / 340 });
   }
   follow(p) { // keep the shadow box around the local player
     this.sun.position.set(p.x + this.sunOff.x, p.y + this.sunOff.y, p.z + this.sunOff.z); this.sun.target.position.set(p.x, p.y, p.z);
@@ -218,11 +259,22 @@ export class BRWorld {
     geo.computeVertexNormals();
     const m = new THREE.MeshStandardMaterial({ map: tex, roughness: this.look.wet ? 0.8 : 0.95, metalness: 0 });
     const dunes = !!this.look.dunes;
+    const rockC = new THREE.Color(this.look.stone).multiplyScalar(0.72), snowy = !!this.look.snowCap;
+    // scree and snow start near the top of this battlefield's own height range
+    const hs = []; for (let k = 0; k < map.h.length; k += 7) if (map.h[k] > 0.5) hs.push(map.h[k]); hs.sort((a, b) => a - b);
+    const hTop = hs.length ? hs[Math.floor(hs.length * 0.97)] : 10, hHi = Math.max(14, hs.length ? hs[Math.floor(hs.length * 0.8)] : 10), f = (v) => v.toFixed(1);
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.detailMap = { value: det };
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed,1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform sampler2D detailMap;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\n float dd = texture2D(detailMap, vWp.xz / 7.0).r * 0.6 + texture2D(detailMap, vWp.xz / 31.0).r * 0.4; diffuseColor.rgb *= 0.7 + dd * 0.6;' + (dunes ? ' diffuseColor.rgb *= 0.93 + 0.07 * sin(vWp.x * 0.55 + sin(vWp.z * 0.09) * 4.0 + dd * 2.0);' : ''));
+      sh.uniforms.detailMap = { value: det }; sh.uniforms.rockC = { value: rockC };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed,1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying vec3 vWn; uniform sampler2D detailMap; uniform vec3 rockC;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\n float dd = texture2D(detailMap, vWp.xz / 7.0).r * 0.6 + texture2D(detailMap, vWp.xz / 31.0).r * 0.4; diffuseColor.rgb *= 0.7 + dd * 0.6;' + (dunes ? ' diffuseColor.rgb *= 0.93 + 0.07 * sin(vWp.x * 0.55 + sin(vWp.z * 0.09) * 4.0 + dd * 2.0);' : '') +
+          // Steep ground shows bare rock, streaked down the slope; high ground fades to scree (and snow in the mountains).
+          '\n float slope = 1.0 - clamp(vWn.y, 0.0, 1.0); float rk = smoothstep(0.13, 0.3, slope + (dd - 0.5) * 0.12);' +
+          '\n float strata = 0.82 + 0.18 * sin(vWp.y * 2.3 + dd * 3.0); vec3 rock = rockC * mix(1.0, strata, rk) * (0.7 + texture2D(detailMap, vec2(vWp.x + vWp.z, vWp.y * 3.0) / 9.0).r * 0.6);' +
+          '\n float alt = smoothstep(' + f(hHi) + ', ' + f(Math.max(hHi + 6, hTop + 6)) + ', vWp.y + (dd - 0.5) * 6.0); diffuseColor.rgb = mix(diffuseColor.rgb, rock, max(rk, alt * 0.4));' +
+          (snowy ? '\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93,0.95,1.0), smoothstep(' + f(hHi + 2) + ', ' + f(Math.max(hHi + 8, hTop)) + ', vWp.y + (dd - 0.5) * 8.0) * (1.0 - rk * 0.6));' : ''))
+        // Surface relief from the detail texture: bends the light like a normal map.
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n { vec2 uv = vWp.xz / 3.5; float e = 0.02; float h0 = texture2D(detailMap, uv).r, hx = texture2D(detailMap, uv + vec2(e, 0.0)).r, hz = texture2D(detailMap, uv + vec2(0.0, e)).r; vec3 wb = vec3(h0 - hx, 0.0, h0 - hz) * (1.6 + rk * 2.4); normal = normalize(normal + (viewMatrix * vec4(wb, 0.0)).xyz); }');
     };
     (this.extraMats ||= []).push(m);
     const ground = new THREE.Mesh(geo, m); ground.receiveShadow = true; this.group.add(ground); this.ground = ground;
@@ -236,9 +288,38 @@ export class BRWorld {
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal + WAVE * vec3(sin(vWp.x*0.35+uT*1.3)*0.06 + sin(vWp.z*0.9+uT*2.1)*0.03, 0.0, cos(vWp.z*0.4-uT*1.1)*0.06));');
     };
     const water = new THREE.Mesh(new THREE.PlaneGeometry(map.W, map.W).rotateX(-Math.PI / 2), wm); water.position.y = 0; this.group.add(water);
-    // world edge: misty cliffs so the battlefield reads as an island of land
-    const edge = new THREE.Mesh(new THREE.CylinderGeometry(map.W * 0.78, map.W * 0.78, 60, 48, 1, true), new THREE.MeshBasicMaterial({ color: this.theme.sky.fog, side: THREE.BackSide, fog: true, transparent: true, opacity: 0.6 }));
-    edge.position.y = 20; this.group.add(edge); this.extraMats.push(edge.material);
+    this.buildBackdrop(rockC);
+    // far haze beyond the mountains
+    const edge = new THREE.Mesh(new THREE.CylinderGeometry(map.W * 1.22, map.W * 1.22, 400, 48, 1, true), new THREE.MeshBasicMaterial({ color: this.theme.sky.fog, side: THREE.BackSide, fog: true, transparent: true, opacity: 0.6 }));
+    edge.position.y = 120; edge.material.fog = false; edge.material.opacity = 0.5; this.haze = edge; this.hazeC = edge.material.color; this.group.add(edge); this.extraMats.push(edge.material);
+  }
+  // Mountains beyond the edge of the battlefield: foothills that continue the rim, then ridges with
+  // rock faces and snowy peaks, so the world ends in a range of mountains instead of a wall of fog.
+  buildBackdrop(rockC) {
+    const map = this.map, H2 = map.W / 2, S = map.W * 2.4, seg = this.q.detail >= 2 ? 320 : this.q.detail === 1 ? 220 : 130, L = this.look;
+    const geo = new THREE.PlaneGeometry(S, S, seg, seg).rotateX(-Math.PI / 2), pos = geo.attributes.position;
+    const nz = (x, z) => Math.sin(x * 0.011 + Math.sin(z * 0.007) * 2.1) * Math.cos(z * 0.009 - Math.sin(x * 0.005) * 1.7);
+    const col = new Float32Array(pos.count * 3), grass = new THREE.Color(L.leaf?.[0] ?? 0x5a7a3a).lerp(new THREE.Color(0x6a6a50), 0.4), c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i), d = Math.max(Math.abs(x), Math.abs(z)) - H2;
+      let y = -30;
+      if (d > -6) {
+        const ridge = 1 - Math.abs(nz(x, z)), r2 = 1 - Math.abs(nz(x * 2.3 + 40, z * 2.3 - 17)), r3 = nz(x * 6.1 - 9, z * 6.1 + 31);
+        y = 10 + Math.pow(Math.min(1, Math.max(0, d) / 420), 0.8) * (60 + ridge * ridge * 140 + r2 * 35 + r3 * 9) + r2 * 6;
+      }
+      pos.setY(i, y);
+      const t = Math.min(1, Math.max(0, (y - 20) / 70)), snow = L.snowCap || L.ice ? Math.min(1, Math.max(0, (y - 70) / 40)) : Math.min(1, Math.max(0, (y - 150) / 40));
+      c.copy(grass).lerp(rockC, t).lerp(new THREE.Color(0xf0f4fa), snow); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    m.onBeforeCompile = (sh) => { // aerial perspective over kilometres instead of the battlefield's short fog
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp2;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp2 = (modelMatrix * vec4(transformed,1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp2;')
+        .replace('#include <fog_fragment>', '#ifdef USE_FOG\n float fdist = length(vWp2 - cameraPosition); gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(150.0, 2300.0, fdist) * 0.88);\n#endif');
+    };
+    (this.extraMats ||= []).push(m);
+    const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = false; this.group.add(mesh); this.backdrop = mesh;
   }
 
   // ---------------------------------------------------------------- instanced structures
@@ -633,6 +714,7 @@ export class BRWorld {
     if (this.waterT) this.waterT.value = this.t;
     this.barrier.material.uniforms.uT.value = this.t;
     this.sky.material.uniforms.uT.value = this.t;
+    this.stepCycle(); this.stepStorm(dt, camPos);
     if (this.grassT) this.grassT.value = this.t;
     if (this.grass && camPos) { const cx = Math.round(camPos.x / 6) * 6, cz = Math.round(camPos.z / 6) * 6; if (!this.grassAt || this.grassAt[0] !== cx || this.grassAt[1] !== cz) { this.grassAt = [cx, cz]; this.placeGrass(cx, cz); } const hide = camPos.y - this.map.terrain(camPos.x, camPos.z) > 70; this.grass.visible = this.flowers.visible = !hide; }
     if (this.weather && camPos) this.stepWeather(Math.min(dt, 0.05), camPos);

@@ -53,7 +53,9 @@ export class BRView {
   constructor(game, sim, map, opts) {
     this.g = game; this.sim = sim; this.map = map; this.opts = opts;
     this.scene = game.scene; this.cam = game.camera;
-    this.world = new BRWorld(this.scene, map, game.q);
+    this.world = new BRWorld(this.scene, map, game.q, { dayCycle: game.save.settings.brDay !== false });
+    this.world.hooks = { lightning: (L) => this.onLightning(L) };
+    game.brStep = (f, k) => this.stepSound(f, k);
     game.brStage = this.world; game.applyGrade?.();
     this.puppets = new Map(); this.projMeshes = new Map(); this.decals = [];
     this.local = sim.players.find((p) => p.local);
@@ -70,7 +72,7 @@ export class BRView {
     for (const pp of this.puppets.values()) pp.f.dispose(); this.puppets.clear();
     for (const m of this.projMeshes.values()) this.scene.remove(m); this.projMeshes.clear();
     for (const d of this.decals) { this.scene.remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); }
-    this.cam.fov = 50; this.cam.updateProjectionMatrix(); this.scene.remove(this.plane, this.lootGroup, this.glider, this.lockRing); this.world.dispose(); if (this.g.brStage === this.world) { this.g.brStage = null; this.g.applyGrade?.(); }
+    this.disposed = true; if (this.g.brStep) this.g.brStep = null; this.cam.fov = 50; this.cam.updateProjectionMatrix(); this.scene.remove(this.plane, this.lootGroup, this.glider, this.lockRing); this.world.dispose(); if (this.g.brStage === this.world) { this.g.brStage = null; this.g.applyGrade?.(); }
     this.cam.far = 420; this.cam.updateProjectionMatrix();
     this.unbind?.(); document.exitPointerLock?.();
     $('#brLabels').innerHTML = '';
@@ -299,6 +301,30 @@ export class BRView {
       case 'beam': if (near(e.x, e.z, 80)) { const y = this.map.ground(e.x, e.z) + 1.4; fx.beam(V.set(e.x, y, e.z), V2.set(e.dx, 0, e.dz), 0xffd25a, e.len, 0.9); fx.flash(V.set(e.x, y, e.z), 0xffe08a, 80, 0.3); au.play('boom'); this.g.cam.shake?.(0.35); } break;
     }
   }
+  // Footsteps by what is underfoot: house floors, wading, roads and paving, sand and snow, grass.
+  stepSound(f, k) {
+    const c = this.focus(), d = Math.hypot(f.pos.x - c.x, f.pos.z - c.z); if (d > 24) return;
+    const x = f.pos.x, z = f.pos.z, map = this.map, kk = map.idx(x, z), L = this.world.look;
+    let surf = 'grass';
+    if (this.sim.homes?.at(x, z, -0.1)) surf = 'wood';
+    else if (map.terrain(x, z) < 0.15 && map.zone[kk] === Z.WATER) surf = 'water';
+    else if (kk >= 0 && (map.road[kk] || map.zone[kk] === Z.BAZAAR || map.zone[kk] === Z.COLOSSEUM || map.zone[kk] === Z.FORGE)) surf = L.dunes ? 'sand' : 'temple';
+    else if (L.dunes || L.snowCap) surf = 'sand';
+    this.g.audio.footstep(surf, k * (1 - d / 26) * (f === this.puppets.get(this.local?.id)?.f ? 1 : 0.7));
+  }
+  // Where you stand sets the ambience: wind on high ground, leaves in woods, rivers close by, rain, night.
+  updateAmbience() {
+    const c = this.focus(), map = this.map; if (!c) return;
+    let water = 0, forest = 0, n = 0;
+    for (const r of [6, 14, 26]) for (let a = 0; a < 8; a++) { const k = map.idx(c.x + Math.cos(a * 0.785) * r, c.z + Math.sin(a * 0.785) * r); if (k < 0) continue; n++; if (map.zone[k] === Z.WATER) water += 30 / (r + 10); if (map.zone[k] === Z.FOREST) forest += 1; }
+    const L = this.world.look, high = Math.max(0, map.terrain(c.x, c.z) - 4) / 30;
+    this.g.audio.brMix?.({ wind: Math.min(1, 0.15 + high + (L.weather === 'dust' ? 0.4 : 0) + (L.snowCap ? 0.3 : 0)), forest: Math.min(1, forest / Math.max(1, n) * 1.6), water: Math.min(1, water / 12), rain: L.weather === 'rain' ? 1 : 0, night: this.world.night ?? (L.night ? 1 : 0) });
+  }
+  onLightning(L) { // a distant bolt, then thunder after the light-to-sound delay
+    const fx = this.g.fx, y = L.y; fx.beam(V.set(L.x, y + 70, L.z), V2.set((Math.random() - 0.5) * 0.3, -1, (Math.random() - 0.5) * 0.3).normalize(), 0xd8e4ff, 70, 0.22);
+    fx.flash(V.set(L.x, y + 20, L.z), 0xcfe0ff, 220, 0.18);
+    setTimeout(() => { if (!this.disposed) this.g.audio.thunder?.(); }, Math.min(2500, L.delay * 1000 * 3));
+  }
   comboHit() {
     const now = this.t; this.combo = now - (this.comboT || 0) < 1.3 ? (this.combo || 0) + 1 : 1; this.comboT = now;
     const el = $('#brCombo'); if (!el) return;
@@ -442,6 +468,7 @@ export class BRView {
     } }
     this.world.setBarrier(sim.zone.x, sim.zone.z, sim.zone.r);
     this.world.update(dt, this.g.fx, this.cam.position);
+    if ((this.ambT = (this.ambT || 0) - dt) <= 0) { this.ambT = 0.5; this.updateAmbience(); }
     this.updateCamera(dt);
     this.updateHud(dt);
     // discovery of places

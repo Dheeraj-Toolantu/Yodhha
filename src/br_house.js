@@ -81,7 +81,9 @@ export function planHome(R, W, D, side, big) {
   // Furniture in the room corners, clear of every door.
   const furn = [], loot = [];
   for (const r of lr) {
-    const corners = [[0, 0], [1, 0], [0, 1], [1, 1]].sort(() => R() - 0.5);
+    // Fisher-Yates with the seeded RNG: a random sort comparator is not deterministic across JS
+    // engines or JIT tiers, and host and players must plan the same houses.
+    const corners = [[0, 0], [1, 0], [0, 1], [1, 1]]; for (let i = 3; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [corners[i], corners[j]] = [corners[j], corners[i]]; }
     for (const f of ROOM_FURN[r.kind] || []) {
       const [fw0, fd0, fh, solid] = FURN[f];
       for (let tries = 0; tries < corners.length; tries++) {

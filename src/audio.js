@@ -129,7 +129,16 @@ export class AudioEngine {
     } else if (surface === 'ghats') { // wet stone
       this.noiseHit(t, { freq: 900, q: 0.8, vol: 0.08 * v, dec: 0.05 });
       this.noiseHit(t + 0.015, { freq: 3800, sweep: 1600, q: 1.2, vol: 0.07 * v, a: 0.01, dec: 0.12 });
-    } else { // temple stone
+    } else if (surface === 'grass') { // soft earth and grass blades
+      this.noiseHit(t, { freq: 300, type: 'lowpass', q: 0.5, vol: 0.1 * v, dec: 0.06 });
+      this.noiseHit(t + 0.01, { freq: 4200, q: 0.9, vol: 0.035 * v, a: 0.01, dec: 0.08 });
+    } else if (surface === 'sand') { // dry sand or snow crunch
+      this.noiseHit(t, { freq: 1800, sweep: 900, q: 0.6, vol: 0.07 * v, a: 0.012, dec: 0.1 });
+    } else if (surface === 'wood') { // a house floor
+      this.tone(t, { f: 170, f2: 120, vol: 0.09 * v, dec: 0.06 }); this.noiseHit(t, { freq: 700, q: 1.6, vol: 0.06 * v, dec: 0.04 });
+    } else if (surface === 'water') { // wading
+      this.noiseHit(t, { freq: 1100, sweep: 2600, q: 0.7, vol: 0.12 * v, a: 0.02, dec: 0.18 }); this.tone(t + 0.03, { f: 400, f2: 900, vol: 0.03 * v, dec: 0.08 });
+    } else { // temple stone, paved road
       this.noiseHit(t, { freq: 1500, q: 2.2, vol: 0.09 * v, dec: 0.035 });
       this.tone(t, { f: 95, f2: 60, vol: 0.06 * v, dec: 0.05 });
     }
@@ -157,12 +166,25 @@ export class AudioEngine {
       const v = c.createGain(); v.gain.value = vol;
       n.connect(f); f.connect(v); v.connect(g); n.start(c.currentTime + Math.random()); src.push(n);
       if (lfoHz) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = lfoHz; lg.gain.value = vol * 0.7; l.connect(lg); lg.connect(v.gain); l.start(); src.push(l); }
+      return v;
     };
+    const keys = {}, layer = (k, ...a) => { const m = c.createGain(); m.gain.value = 0; const v = bed(...a); v.disconnect(); v.connect(m); m.connect(g); keys[k] = m; };
     if (id === 'rann') { bed(420, 'lowpass', 0.7, 0.22, 0.09); bed(900, 'bandpass', 0.8, 0.05, 0.13, 0.7); }
     else if (id === 'temple') { bed(600, 'lowpass', 0.5, 0.09, 0.07); }
     else if (id === 'ghats') { bed(5200, 'highpass', 0.3, 0.07); bed(1800, 'bandpass', 0.5, 0.055, 0.05); bed(260, 'lowpass', 0.8, 0.13, 0.06, 0.6); }
-    this.ambNodes = { g, src };
+    else if (id === 'br') { // open battlefield: each layer follows where you stand (see brMix)
+      layer('wind', 450, 'lowpass', 0.7, 0.2, 0.08); layer('gust', 1100, 'bandpass', 0.6, 0.06, 0.05, 0.8);
+      layer('leaves', 3200, 'bandpass', 0.7, 0.05, 0.3); layer('rain', 4800, 'highpass', 0.3, 0.09); layer('rain2', 1500, 'bandpass', 0.5, 0.06, 0.07);
+      layer('river', 340, 'lowpass', 0.8, 0.16, 0.11, 0.6); layer('river2', 1400, 'bandpass', 0.9, 0.05, 0.4);
+    }
+    this.ambNodes = { g, src, keys };
     this.ambLevel();
+  }
+  // Battlefield ambience mix: wind (stronger high up), leaves near woods, rain, rivers close by.
+  brMix(m) {
+    this.brAmb = m; const K = this.ambNodes?.keys; if (!K || !this.ctx) return; const t = this.ctx.currentTime;
+    const set = (k, v) => K[k]?.gain.setTargetAtTime(v, t, 0.8);
+    set('wind', 0.5 + m.wind); set('gust', m.wind); set('leaves', m.forest); set('rain', m.rain); set('rain2', m.rain); set('river', m.water); set('river2', m.water);
   }
   ambLevel() {
     if (!this.ambNodes || !this.ctx) return;
@@ -194,6 +216,21 @@ export class AudioEngine {
         for (const [f, v] of [[523, 0.05], [1046, 0.025], [1569, 0.015], [2350, 0.008]]) this.tone(t, { f, vol: v, a: 0.004, dec: 4, out }).connect(this.verb);
       }
       if (r() < dt * 0.04) this.noiseHit(t, { freq: 500, sweep: 1400, q: 0.8, vol: 0.06, a: 0.8, dec: 1.2, out }); // gust through pillars
+    } else if (id === 'br') {
+      const m = this.brAmb || {}, day = 1 - (m.night || 0);
+      if (r() < dt * 0.5 * day * (0.3 + (m.forest || 0))) { // songbird
+        const f = 2600 + r() * 1800, n = 2 + ((r() * 4) | 0);
+        for (let k = 0; k < n; k++) this.tone(t + k * 0.09, { f: f * (1 + (r() - 0.5) * 0.15), f2: f * 1.3, vol: 0.02, a: 0.006, dec: 0.06, out });
+      }
+      if (r() < dt * 0.05 * day) { // koel: a rising two-note call in the distance
+        for (const [d, f] of [[0, 820], [0.32, 1180]]) this.tone(t + d, { f, f2: f * 1.12, vol: 0.022, a: 0.03, dec: 0.25, out }).connect(this.verb);
+      }
+      if (r() < dt * 1.1 * (m.night || 0)) { // crickets
+        const f = 4300 + r() * 600, n = 3 + ((r() * 3) | 0);
+        for (let k = 0; k < n; k++) this.tone(t + k * 0.055, { f, vol: 0.016, a: 0.004, dec: 0.03, out });
+      }
+      if (r() < dt * 0.6 * (m.night || 0) * (m.water || 0) * 4) this.tone(t, { f: 180 + r() * 60, f2: 120, type: 'triangle', vol: 0.03, a: 0.01, dec: 0.12, out }); // frogs by the water
+      if (r() < dt * 0.04 * (m.wind || 0)) this.noiseHit(t, { freq: 500, sweep: 1400, q: 0.8, vol: 0.07, a: 0.8, dec: 1.2, out }); // gust
     } else if (id === 'ghats') {
       if (r() < dt * 10) this.noiseHit(t + r() * 0.05, { freq: 2500 + r() * 4000, q: 6, vol: 0.02 + r() * 0.03, dec: 0.02, out }); // drops
       if (r() < dt * 0.5) this.tone(t, { f: 500 + r() * 500, f2: 900 + r() * 700, vol: 0.02, a: 0.005, dec: 0.06, out }); // drip into water

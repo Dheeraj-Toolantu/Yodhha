@@ -2,7 +2,7 @@
 // with its validation report, the offline match against CPU warriors, online rooms and results.
 import { ROSTER, byId } from './data.js';
 import { FEATURES, THEMES, DEFAULT_BR_OPTIONS, BOTS, RULES_VERSION, LOOT_TABLES, FEATURE } from './br_rules.js';
-import { loadArea, searchPlace } from './br_geo.js';
+import { loadArea, searchPlace, loadElevation } from './br_geo.js';
 import { loadMapLibre, WorldMap, battlefieldOverlay } from './br_worldmap.js';
 import { generateMap } from './br_mapgen.js';
 import { BRSim } from './br_sim.js';
@@ -141,6 +141,10 @@ export class BattleRoyale {
         features = await loadArea({ ...this.center }, this.opts.areaKm * 1000, { signal: ac.signal, onStatus: (s) => status(s, 0.35), fromMap: this.wmap?.vectorSource ? () => this.wmap.features() : null });
       }
       if (ac.signal.aborted) return;
+      if (features.elev === undefined) { // real hills and valleys for the square
+        status('Reading the real ground height…', 0.5);
+        features.elev = await Promise.race([loadElevation({ ...(features.center || this.center) }, features.sizeM || this.opts.areaKm * 1000, { signal: ac.signal }), new Promise((r) => setTimeout(() => r(null), 7000))]).catch(() => null);
+      }
       status('Converting real features into a fantasy battlefield and checking it…', 0.6);
       await new Promise((r) => setTimeout(r, 40));
       const opts = { ...this.opts, enabled: { ...this.opts.enabled } };
@@ -215,7 +219,7 @@ export class BattleRoyale {
     if (this.pendingLoot) { applyLoot(this.sim, this.pendingLoot); this.pendingLoot = null; }
     g.br = this; g.paused = false;
     g.show('brHud'); this.touchVis();
-    g.audio.setMusic('fight', 'rann'); g.audio.setAmbience('rann'); g.audio.play('gong');
+    g.audio.setMusic('fight', 'rann'); g.audio.setAmbience('br'); g.audio.play('gong');
     g.banner('<span style="font-size:.4em;display:block">Rann Bhoomi</span>Jump!', 1800);
     this.view.hint(isTouch ? 'Tap Jump to leave the vimana' : 'Space: leave the vimana · J/K attack, U Special, I Astra, as in Quick fight');
   }

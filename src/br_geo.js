@@ -216,6 +216,39 @@ export async function loadArea(center, sizeM, { signal, onStatus, forceOffline, 
   return syntheticArea(center, sizeM);
 }
 
+// Real ground height for the square: Terrarium elevation tiles (open data on AWS, the same tiles
+// MapLibre's terrain examples use). Returns an n x n grid of metres, north row first, or null.
+export const ELEV_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+export async function loadElevation(center, sizeM, { signal, n = 129, z = 13 } = {}) {
+  const T = 256, Z2 = 2 ** z, lat0 = center.lat, lon0 = center.lon;
+  const hLat = sizeM / 2 / 111320, hLon = sizeM / 2 / (111320 * Math.cos(lat0 * Math.PI / 180));
+  const gx = (lon) => (lon + 180) / 360 * Z2 * T;
+  const gy = (lat) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Z2 * T; };
+  const x0 = Math.floor(gx(lon0 - hLon) / T), x1 = Math.floor(gx(lon0 + hLon) / T), y0 = Math.floor(gy(lat0 + hLat) / T), y1 = Math.floor(gy(lat0 - hLat) / T);
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 16) return null;
+  const tiles = new Map();
+  await Promise.all([...Array(x1 - x0 + 1)].flatMap((_, a) => [...Array(y1 - y0 + 1)].map(async (_, b) => {
+    const tx = x0 + a, ty = y0 + b, url = ELEV_TILES.replace('{z}', z).replace('{x}', tx).replace('{y}', ty);
+    const r = await fetch(url, { signal, mode: 'cors' }); if (!r.ok) throw new Error('elevation ' + r.status);
+    const bmp = await createImageBitmap(await r.blob());
+    const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(T, T) : Object.assign(document.createElement('canvas'), { width: T, height: T });
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+    tiles.set(tx + ',' + ty, g.getImageData(0, 0, T, T).data);
+  })));
+  const px = (X, Y) => { // metres at a global pixel
+    const tx = Math.floor(X / T), ty = Math.floor(Y / T), d = tiles.get(tx + ',' + ty); if (!d) return null;
+    const i = ((Math.floor(Y) - ty * T) * T + (Math.floor(X) - tx * T)) * 4; return d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768;
+  };
+  const out = new Array(n * n); let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const X = gx(lon0 - hLon + (i / (n - 1)) * 2 * hLon), Y = gy(lat0 + hLat - (j / (n - 1)) * 2 * hLat), fx = X - Math.floor(X), fy = Y - Math.floor(Y);
+    const a = px(X, Y), b = px(X + 1, Y), c = px(X, Y + 1), d = px(X + 1, Y + 1);
+    const v = a == null ? 0 : (b == null || c == null || d == null) ? a : (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+    out[j * n + i] = Math.round(v * 10) / 10; lo = Math.min(lo, v); hi = Math.max(hi, v);
+  }
+  return { n, size: sizeM, h: out, lo: Math.round(lo), hi: Math.round(hi), src: 'terrarium' };
+}
+
 // Compact transfer form (host -> players in an online match).
 export function packFeatures(f) { return JSON.stringify(f); }
 export function unpackFeatures(s) { return typeof s === 'string' ? JSON.parse(s) : s; }
