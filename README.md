@@ -64,6 +64,82 @@ Each player sees their own warrior on the left. Rematch or change fighters from 
 
 How it works: both phones run the same fixed-step simulation in lockstep. Each phone sends its inputs a few frames ahead over TCP (port 47615), so a normal Wi-Fi round trip never stalls the fight. Hosts announce themselves with UDP broadcasts on port 47616. Once a second the phones compare a checksum of the fight; if they ever disagree, the host sends its full state and both continue from it. For testing on a computer, open two browser tabs at `index.html?lan=test`; they connect through a BroadcastChannel.
 
+## Rann Bhoomi (battle royale on a real-world map)
+
+Menu → **Rann Bhoomi**. Up to 24 warriors (you, friends and CPU warriors) jump from a flying vimana onto a battlefield built from a real place, loot weapons and fight until one is left, while the Maya barrier closes in.
+
+1. **Pick the area.** The world map is the same one the AR kite battle game uses: MapLibre GL with free OpenStreetMap vector tiles from OpenFreeMap in the game palette, 3D buildings and a tilted view with sky haze, falling back to the standard OSM tiles. Move it so the gold square covers the 5 km × 5 km area you want, or search for a place, use your location or pick a famous city. Choose your warrior, the battlefield theme, how places of worship are handled and how many CPU warriors join.
+2. **Smart battle conversion, on the same map.** The battlefield is built from the map features already loaded for that square (roads, railways, stations, hospitals, schools, fuel stations, parks, shops, industry, bridges, water, stadiums, hills and places of worship); if the map shows too little, or only the fallback tiles loaded, the game asks the OpenStreetMap Overpass API instead. Each feature becomes a fantasy place. The converted battlefield is then laid over that same map, which tilts to 3D with a pin and fantasy name for every place and the first barrier ring; a slider blends between the real map and the battlefield. The battlefield is drawn under the real roads, 3D buildings and labels, so street and area names stay readable and it still looks like the real map; every pin shows its fantasy name with the real landmark or area under it. A 5 km square becomes a 2 km battlefield. If the map servers can't be reached, it builds a fictional land for that spot and says so.
+In the match the real names come along: a strip at the top shows the real area and road you are on, an "Entering …" banner marks each new area, street names float over nearby roads, and the minimap and big map show road and area names.
+3. **Validation report.** Before the match you see what each feature became and the result of every check. A map that fails is repaired, regenerated (up to 2 more tries) or rejected.
+
+| Real feature | Becomes | Role in the match |
+| --- | --- | --- |
+| Primary / arterial roads | Royal ancient highways | Main routes, wide and readable, with gates, milestones and cover |
+| Local roads | Stone alleys | Shortcuts and ambush routes; dead ends are joined up |
+| Highways | Grand king's roads | Fast rotation (more cars and mopeds parked along them); long sightlines broken with ruins and rocks |
+| Railway stations | Warrior armouries | Weapon and armour hubs |
+| Metro stations | Underground weapon vaults | High-value loot and fictional tunnels between vaults |
+| Hospitals / clinics | Healing caves | Healing items and a healing aura |
+| Schools / colleges | Gurukuls | Training trials and ability scrolls |
+| Fuel stations | Agni shrines | Fire relics and fire arrows; risky flame challenge |
+| Parks / gardens | Enchanted forests | Stealth (harder to spot), herbs, hidden paths |
+| Shopping / commercial | Royal bazaars | Coins, crafting materials and trading (no weapons sold) |
+| Industrial | Ancient forges | Weapon upgrades with fragments and star iron |
+| Bridges | Guarded stone bridges | Chokepoints, always with a ford or second crossing |
+| Lakes / rivers | Sacred waters | Swimming drains stamina; water relic, spirit pools |
+| Stadiums | Colosseum | Optional boss (the Guardian) with a mythic reward |
+| Hills | Hill fortresses / watchtowers | High ground; scouting reveals nearby warriors |
+| Places of worship / heritage | Sanctuaries of lore | No fighting inside, or left out of the play area (your choice) |
+
+Real names are never shown; every place gets a fictional name. Every feature can be switched off in *Conversion rules*.
+
+**Checks (all automatic):** enough land to play on; draw-call and object budgets for your graphics setting; long sightlines broken with cover; every bridge has an alternative crossing; walkable areas are connected; every required objective is reachable; no loot in unreachable places; every landing spot has at least 2 escape routes; every barrier stage leaves enough connected land.
+
+**Real ground.** The battlefield keeps the real shape of the land. While the area is converted, the game reads the real elevation for the square (open Terrarium elevation tiles on AWS, the same data MapLibre's terrain uses) and keeps its hills, ridges and valleys, scaled to fit: gentle places get a little exaggeration, mountain towns are capped so they stay playable. Natural landforms are layered on top: broad rolling hills, sharp ridgelines, small undulations, banks that slope down to rivers and lakes, and a mountain rim at the edge of the world. Towns, bazaars and the colosseum are kept flatter, house plots are levelled, and roads are smoothed, so everything stays walkable; the validation report shows how much real relief the area has. Steep slopes turn to bare, streaked rock, the highest ground to scree (and snow in the snow theme), and the ground has fine surface relief that catches the light. Beyond the edge, a range of mountains with rock faces and snowy peaks fades into the haze. If the elevation tiles can't be reached, the natural landforms are used on their own. In an online match the host sends the elevation with the map, so every player walks the same hills.
+
+**Sky and weather.** The sun crosses the sky: the light warms at sunset, then the moon takes over with cool light, stars and darker fog, and the day comes back (one day is 16 minutes; switch it off in *Settings*). The moonlit theme keeps its night. In the monsoon theme thunderstorms roll through: lightning flashes over the land, bolts strike in the distance, and the thunder arrives after the light.
+
+**Battlefield sound.** The ambience follows where you stand: wind that grows on high ground and in the snow and dust, leaves rustling in woods, rivers when you are near water, rain in the monsoon, songbirds and a distant koel by day, crickets and frogs at night. Footsteps match the ground: grass, paved roads and bazaars, sand or snow, wading in water, and wooden floors in houses. Other warriors' footsteps can be heard close by.
+
+**Houses you can walk into.** Villages along the lanes and havelis in the bazaars are real buildings with rooms: walls with door gaps, framed doors and windows, a plinth and floor, and furniture (charpai beds, chests, tables, shelves, a chulha stove, pots, lamps and rugs). Huts have one room, most houses two or three (a hall at the front, a bedroom and a kitchen or store behind), and havelis four, with front and back doors. Loot lies on the rugs inside. Step in and the roof lifts away and the walls drop to waist height, so you can see the whole room from above. Walls stop movement, arrows and melee swings, and spears are weaker in tight rooms. CPU warriors go in and out by the doors. Stalls and trees are kept off the doorsteps, and the ground under each house is levelled.
+
+**Loot you can recognise:** every item is a small 3D model of what it is: a curved talwar, a gada with a ribbed gold head, a round leather dhal with bosses, a spear with a red tassel, a recurved bow, a toothed chakra, a staff with a gem, a caged elemental relic, a kavach breastplate, a bundle of herbs, a red vial, a blue tonic bottle, a bundle of arrows, a stack of mudras, star-iron ore, a bolt of silk and a rolled scroll. Each one floats over a ring in its rarity colour (rare and better items add a light beam), and its name appears above it when you are close.
+
+**Weapons:** sword, gada (breaks guards, hits an area), dhal shield (bigger parry window), bhala spear (longest reach, weaker indoors), bow (needs arrows), chakra (returning disc), staff, and elemental relics: fire (Flame Ring), water (Healing Tide), wind (Gale Step), thunder (Vajra Strike, telegraphed). Rarities: common, rare, epic, legendary (unique named weapons with one signature effect each) and mythic (limited charges, only from the Colosseum Guardian). Better loot comes from riskier places and objectives, not from richer real-world areas. Duplicates become crafting fragments. Loot tables are versioned and rolled only by the match authority.
+
+**Themes:** each theme renames every place and changes the whole look of the battlefield: sky, light, colour grade, ground, trees, grass and flowers, water and weather. Pick one on a theme card before you generate, or restyle the same battlefield from the report.
+
+| Theme | Look |
+|---|---|
+| Itihasa (epic India) | Golden afternoon, temples, banyans, marigold fields, drifting petals |
+| Mistvale (high fantasy) | Cool misty vale, stone keeps, pine woods, light motes |
+| Marubhumi (desert kingdom) | Dunes, sandstone forts, date palms, dust storms |
+| Himagiri (snow peaks) | Snowfields, snow-capped pines, frozen lakes, snowfall |
+| Varsha (monsoon jungle) | Lush rain-soaked jungle, swollen rivers, rain |
+| Chandraratri (moonlit night) | Stars and moon, glowing lamps and braziers, fireflies |
+| Kurukshetra (war at dusk) | Blood-red sunset over a scorched plain, embers |
+
+**Vehicles on the roads.** Bicycles, tricycles with a cargo box, Luna mopeds and small cars stand along the road edges (about 20 to 50 per map, more cars on the big roads and more cycles in the lanes). Walk up and press F (*Ride* on touch) to get on, steer with the stick, and F (*Get off*) to step down to the side. Each rides at full speed only on roads: bicycle up to 40 km/h, tricycle 30, Luna 55, car 75, all slower on open ground, and none crosses deep water or enters a house. While riding you can't attack or block. A hit knocks you off a cycle or moped; a car takes half the damage and, at speed, a moped or car knocks down warriors in its way. Riders pedal, steer and lean into turns; the camera pulls back while you ride. Online, your own device steers your vehicle and the host moves everyone else's.
+
+**Throwing.** With a bhala or a gada in hand press G (*Throw* on touch, shown only when you hold one). The spear flies flat and far (about 34 m, almost twice its blow's damage); the gada is heavy and short (about 16 m) and knocks the target down. Aim snaps to a foe in front of you. The weapon leaves your hand (you switch to your other weapon) and lands as loot where it falls, so you can run and pick it up again; in deep water it is lost. CPU warriors throw too when they carry a spare weapon.
+
+**Walls protect.** Nothing passes between the inside of a house and the outside through a wall: swings, arrows, thrown weapons, chakras, Specials, Astras and relic blasts are all stopped (a message tells the attacker). Arrows and thrown weapons hit the wall itself; an open doorway in a straight line is still open.
+
+**A natural run.** Warriors run with a real stride: it lengthens with speed so the feet keep pace with the ground, the swinging knee folds high and the back foot pushes off the toes, the arms pump against the legs, the shoulders turn against the hips, the body leans forward, rises through each stride and banks into turns. Slow steps blend back into a relaxed walk. Quick fight keeps its own fighting-stance footwork.
+
+**Runs cool on phones.** The battlefield's houses, trees, rocks and props are batched per 320 m tile, so only the tiles in view and inside the fog are drawn, and the shadow pass only draws the tiles near you (about 4 to 5 times fewer triangles per frame than one batch for the whole map). Frames are capped: 60 a second on phones and tablets (90 and 120 Hz screens would otherwise draw twice as often), 30 in menus everywhere, and *Settings → Frame rate* offers 30 (battery saver), 60 or the screen's maximum. On touch devices, at any graphics preset, shadows use cheaper filtering and are redrawn every other frame, and adaptive resolution steps down sooner (to 70%) when the phone can't hold the frame rate.
+
+**Smooth view, bigger warriors.** The battle runs at 30 steps a second, and every frame draws the warriors and the camera between the last two steps, so running looks smooth at any frame rate; the camera also follows the rise and fall of the ground smoothly instead of bobbing. Warriors are drawn a quarter larger than in the arena so they read well on the open land (reach and hit areas are unchanged). Warriors have bodies and push each other apart instead of standing inside one another (a dodge still slips past).
+
+**In a fight** a bar at the top shows the warrior you are fighting: name, health (with a pale trail that shows the damage you just dealt), weapon, armour and whether they are guarding. When you aren't turning the camera yourself it eases round to keep your foe in front and pulls back a little so both warriors stay in frame. CPU warriors look for fights from further away, so you meet them more often.
+
+**Fighting** works like Quick fight, with the same keys and touch buttons. Lights chain into a three-hit combo (the finisher knocks down), a heavy right after a light is a launcher, and swings lunge toward the target. Each warrior has a Special on a cooldown (U) and an Astra (I) that charges as you deal and take damage: Agni Baan and Gandiva Varsha, Gada Prahar and Prithvi Kampan, Vidyut Kadam and Sahasra Dhaar, Surya Chakra and Surya Kiran, Vayu Chakra and Pralay Bavandar, Chhaya Gaman and Maya Pratibimb. A Special or Astra pressed during a move comes out when the move ends. Every blow you land or take has weight: a short freeze, a camera kick that grows with heavy hits, finishers and knockdowns, an impact burst and dust, steel clangs and gada thuds, stronger knockback, bigger damage numbers for heavy hits, and your own damage shown in red. A red ring marks the foe your melee attacks will snap to, and a defeat lands with a longer freeze, a flash and a boom. CPU warriors fight like people: they read a wind-up after a short delay, punish missed swings, keep a landed combo going, use heavy attacks to break a raised guard and back off when out of stamina.
+
+**Controls:** WASD move · mouse look (click to lock) · J or left click light · K or right click heavy · L or C block (just before a hit: parry) · Shift dodge · Space jump / leave the vimana · U Special · I Astra · F use, pick up, ride or get off · G throw a bhala or gada · R swap weapon · Q relic · H heal · M map · Esc menu. Touch: the Quick fight buttons (Light, Heavy, Block, Jump, Dodge, Special, Astra) in an arc around Light, with Pick up (shown only when there is something to pick up; it reads Ride or Get off by a vehicle), Relic, Heal, Swap and Throw (shown only with a bhala or gada) beside them. Nothing overlaps on phones or tablets: the minimap shrinks above the buttons, the weapon slots and health bar sit between the stick and the buttons, and the kill feed moves under the barrier timer.
+
+**With friends:** *Host a room* gives a code; friends tap *Join with code*. The host picks the area and starts; everyone builds the same battlefield on their own device. The host's device runs the match (loot, damage, CPU warriors, barrier); the others move their own warrior and send their actions. Needs internet (PeerJS, like Internet battles).
+
 ## What's in it
 
 | Area | Included |
@@ -80,7 +156,7 @@ How it works: both phones run the same fixed-step simulation in lockstep. Each p
 | Sound | Synthesised music with its own theme for each arena (war drums and shehnai, tabla and bansuri, pakhawaj and santoor), arena ambience (wind and fire, crickets and temple bells, rain and thunder) and footsteps on each surface. |
 | Multiplayer | Internet battles with room codes and emoji chat (WebRTC, browser or app) and Wi-Fi battles between two Android phones, both with lockstep netcode and desync repair; plus Versus on one device. |
 | Controls | Touch (floating stick + buttons, adjustable size and opacity), keyboard for two players, gamepads. |
-| Settings | Music/effects volume, graphics quality (low: no shadows or post effects; medium: phones; high: sharper shadows, more battlefield detail), camera shake and flashes, touch layout, round time, rounds to win. |
+| Settings | Music/effects volume, graphics quality (low: no shadows or post effects; medium: phones; high: sharper shadows, more battlefield detail; ultra: the sharpest shadows and full resolution on high-density screens), adaptive resolution (only when frames really struggle, under about 24 per second, the render scale drops a step, never below 80%, and climbs back when there is headroom), Rann Bhoomi day and night cycle, camera shake and flashes, touch layout, round time, rounds to win. |
 
 ### Keyboard
 
@@ -107,5 +183,18 @@ Internet and Wi-Fi battles cover friendly 1v1 with a room code. The BRD's live-s
 - `src/audio.js` – synthesised sound effects and music
 - `src/ai.js` – CPU opponent and practice dummy
 - `src/input.js` – keyboard, touch and gamepad input
+- `src/br_rules.js` – Rann Bhoomi conversion rules and themes, validation thresholds, weapon families, rarities, items and versioned loot tables
+- `src/br_worldmap.js` – the world map (MapLibre GL + OpenFreeMap vector tiles, game palette, raster fallback), the 5 km square, reading its features, and the battlefield overlay
+- `src/br_geo.js` – place search, map-tile and Overpass features to battlefield input, offline fictional land
+- `src/br_mapgen.js` – smart battle conversion (grid, terrain, places, structures, loot, spawns) and map validation with repair, regeneration or rejection
+- `src/br_world.js` – battlefield rendering (terrain, instanced buildings and trees, walk-in houses with roofs that lift away inside, bridges, water, sky, Maya barrier)
+- `src/br_house.js` – walk-in house plans (rooms, doors, furniture, loot spots) and room-to-room routing for CPU warriors
+- `src/br_items.js` – 3D models and name tags for every loot item
+- `src/br_vehicles.js` – vehicle kinds (speed, handling, ramming) and where they are parked along the roads
+- `src/br_vehicle_models.js` – procedural bicycle, tricycle, Luna moped and car models
+- `src/br_sim.js` – battle royale simulation: drop, movement, weapons, relics, loot, objectives, barrier, CPU warriors
+- `src/br_view.js` – puppets, camera, controls, HUD, minimap
+- `src/br_net.js` – host-authoritative rooms, snapshots and inventory sync
+- `src/br_ui.js` – area picker, conversion report, match flow, results
 - `src/merge.js` – static mesh merging to keep draw calls low
 - `android/` – Android app (manifest, WebView activity, Wi-Fi bridge, icons, `build.sh`)
