@@ -77,7 +77,7 @@ In the match the real names come along: a strip at the top shows the real area a
 | --- | --- | --- |
 | Primary / arterial roads | Royal ancient highways | Main routes, wide and readable, with gates, milestones and cover |
 | Local roads | Stone alleys | Shortcuts and ambush routes; dead ends are joined up |
-| Highways | Grand king's roads | Fast rotation (no vehicles); long sightlines broken with ruins and rocks |
+| Highways | Grand king's roads | Fast rotation (more cars and mopeds parked along them); long sightlines broken with ruins and rocks |
 | Railway stations | Warrior armouries | Weapon and armour hubs |
 | Metro stations | Underground weapon vaults | High-value loot and fictional tunnels between vaults |
 | Hospitals / clinics | Healing caves | Healing items and a healing aura |
@@ -120,13 +120,21 @@ Real names are never shown; every place gets a fictional name. Every feature can
 | Chandraratri (moonlit night) | Stars and moon, glowing lamps and braziers, fireflies |
 | Kurukshetra (war at dusk) | Blood-red sunset over a scorched plain, embers |
 
+**Vehicles on the roads.** Bicycles, tricycles with a cargo box, Luna mopeds and small cars stand along the road edges (about 20 to 50 per map, more cars on the big roads and more cycles in the lanes). Walk up and press F (*Ride* on touch) to get on, steer with the stick, and F (*Get off*) to step down to the side. Each rides at full speed only on roads: bicycle up to 40 km/h, tricycle 30, Luna 55, car 75, all slower on open ground, and none crosses deep water or enters a house. While riding you can't attack or block. A hit knocks you off a cycle or moped; a car takes half the damage and, at speed, a moped or car knocks down warriors in its way. Riders pedal, steer and lean into turns; the camera pulls back while you ride. Online, your own device steers your vehicle and the host moves everyone else's.
+
+**Throwing.** With a bhala or a gada in hand press G (*Throw* on touch, shown only when you hold one). The spear flies flat and far (about 34 m, almost twice its blow's damage); the gada is heavy and short (about 16 m) and knocks the target down. Aim snaps to a foe in front of you. The weapon leaves your hand (you switch to your other weapon) and lands as loot where it falls, so you can run and pick it up again; in deep water it is lost. CPU warriors throw too when they carry a spare weapon.
+
+**Walls protect.** Nothing passes between the inside of a house and the outside through a wall: swings, arrows, thrown weapons, chakras, Specials, Astras and relic blasts are all stopped (a message tells the attacker). Arrows and thrown weapons hit the wall itself; an open doorway in a straight line is still open.
+
+**A natural run.** Warriors run with a real stride: it lengthens with speed so the feet keep pace with the ground, the swinging knee folds high and the back foot pushes off the toes, the arms pump against the legs, the shoulders turn against the hips, the body leans forward, rises through each stride and banks into turns. Slow steps blend back into a relaxed walk. Quick fight keeps its own fighting-stance footwork.
+
 **Smooth view, bigger warriors.** The battle runs at 30 steps a second, and every frame draws the warriors and the camera between the last two steps, so running looks smooth at any frame rate; the camera also follows the rise and fall of the ground smoothly instead of bobbing. Warriors are drawn a quarter larger than in the arena so they read well on the open land (reach and hit areas are unchanged). Warriors have bodies and push each other apart instead of standing inside one another (a dodge still slips past).
 
 **In a fight** a bar at the top shows the warrior you are fighting: name, health (with a pale trail that shows the damage you just dealt), weapon, armour and whether they are guarding. When you aren't turning the camera yourself it eases round to keep your foe in front and pulls back a little so both warriors stay in frame. CPU warriors look for fights from further away, so you meet them more often.
 
 **Fighting** works like Quick fight, with the same keys and touch buttons. Lights chain into a three-hit combo (the finisher knocks down), a heavy right after a light is a launcher, and swings lunge toward the target. Each warrior has a Special on a cooldown (U) and an Astra (I) that charges as you deal and take damage: Agni Baan and Gandiva Varsha, Gada Prahar and Prithvi Kampan, Vidyut Kadam and Sahasra Dhaar, Surya Chakra and Surya Kiran, Vayu Chakra and Pralay Bavandar, Chhaya Gaman and Maya Pratibimb. A Special or Astra pressed during a move comes out when the move ends. Every blow you land or take has weight: a short freeze, a camera kick that grows with heavy hits, finishers and knockdowns, an impact burst and dust, steel clangs and gada thuds, stronger knockback, bigger damage numbers for heavy hits, and your own damage shown in red. A red ring marks the foe your melee attacks will snap to, and a defeat lands with a longer freeze, a flash and a boom. CPU warriors fight like people: they read a wind-up after a short delay, punish missed swings, keep a landed combo going, use heavy attacks to break a raised guard and back off when out of stamina.
 
-**Controls:** WASD move · mouse look (click to lock) · J or left click light · K or right click heavy · L or C block (just before a hit: parry) · Shift dodge · Space jump / leave the vimana · U Special · I Astra · F use or pick up · R swap weapon · Q relic · H heal · M map · Esc menu. Touch: the Quick fight buttons (Light, Heavy, Block, Jump, Dodge, Special, Astra) in an arc around Light, with Pick up (shown only when there is something to pick up), Relic, Heal and Swap beside them. Nothing overlaps on phones or tablets: the minimap shrinks above the buttons, the weapon slots and health bar sit between the stick and the buttons, and the kill feed moves under the barrier timer.
+**Controls:** WASD move · mouse look (click to lock) · J or left click light · K or right click heavy · L or C block (just before a hit: parry) · Shift dodge · Space jump / leave the vimana · U Special · I Astra · F use, pick up, ride or get off · G throw a bhala or gada · R swap weapon · Q relic · H heal · M map · Esc menu. Touch: the Quick fight buttons (Light, Heavy, Block, Jump, Dodge, Special, Astra) in an arc around Light, with Pick up (shown only when there is something to pick up; it reads Ride or Get off by a vehicle), Relic, Heal, Swap and Throw (shown only with a bhala or gada) beside them. Nothing overlaps on phones or tablets: the minimap shrinks above the buttons, the weapon slots and health bar sit between the stick and the buttons, and the kill feed moves under the barrier timer.
 
 **With friends:** *Host a room* gives a code; friends tap *Join with code*. The host picks the area and starts; everyone builds the same battlefield on their own device. The host's device runs the match (loot, damage, CPU warriors, barrier); the others move their own warrior and send their actions. Needs internet (PeerJS, like Internet battles).
 
@@ -180,6 +188,8 @@ Internet and Wi-Fi battles cover friendly 1v1 with a room code. The BRD's live-s
 - `src/br_world.js` – battlefield rendering (terrain, instanced buildings and trees, walk-in houses with roofs that lift away inside, bridges, water, sky, Maya barrier)
 - `src/br_house.js` – walk-in house plans (rooms, doors, furniture, loot spots) and room-to-room routing for CPU warriors
 - `src/br_items.js` – 3D models and name tags for every loot item
+- `src/br_vehicles.js` – vehicle kinds (speed, handling, ramming) and where they are parked along the roads
+- `src/br_vehicle_models.js` – procedural bicycle, tricycle, Luna moped and car models
 - `src/br_sim.js` – battle royale simulation: drop, movement, weapons, relics, loot, objectives, barrier, CPU warriors
 - `src/br_view.js` – puppets, camera, controls, HUD, minimap
 - `src/br_net.js` – host-authoritative rooms, snapshots and inventory sync

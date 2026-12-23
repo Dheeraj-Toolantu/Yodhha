@@ -5,6 +5,7 @@ import { FEATURES, THEMES, DEFAULT_BR_OPTIONS, BOTS, RULES_VERSION, LOOT_TABLES,
 import { loadArea, searchPlace, loadElevation } from './br_geo.js';
 import { loadMapLibre, WorldMap, battlefieldOverlay } from './br_worldmap.js';
 import { generateMap } from './br_mapgen.js';
+import { MAX_RIDE_SPEED } from './br_vehicles.js';
 import { BRSim } from './br_sim.js';
 import { BRView } from './br_view.js';
 import { paintField } from './br_world.js';
@@ -21,9 +22,10 @@ const PRESETS = [
   ['London', 51.5072, -0.1276], ['Paris', 48.8566, 2.3522], ['New York', 40.758, -73.9855], ['Tokyo', 35.6812, 139.7671],
 ];
 const HELP = `<b>Goal:</b> be the last warrior standing. Jump from the vimana, loot weapons, and stay inside the Maya barrier as it closes.<br>
-<b>Fighting (same as Quick fight):</b> WASD move · J light (press again to chain a 3-hit combo) · K heavy (light then heavy launches) · L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · U your warrior's Special · I Astra when the meter is full.<br><b>Battle royale extras:</b> mouse to look (click to lock), left/right click attack · F use / pick up · R swap weapon · Q relic power · H heal · M map.<br><b>Touch:</b> the Quick fight buttons in an arc around Light, with Pick up, Relic, Heal and Swap beside them; drag the right side to look.<br>
-<b>Houses:</b> walk in through the doors; the roof lifts away inside. Rooms hold loot on their rugs, and walls stop swings and arrows.<br>
-<b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
+<b>Fighting (same as Quick fight):</b> WASD move · J light (press again to chain a 3-hit combo) · K heavy (light then heavy launches) · L block (tap just before a hit to parry) · Shift dodge · Space jump / leave the vimana · U your warrior's Special · I Astra when the meter is full.<br><b>Battle royale extras:</b> mouse to look (click to lock), left/right click attack · F use / pick up / ride · G throw your bhala or gada · R swap weapon · Q relic power · H heal · M map.<br><b>Touch:</b> the Quick fight buttons in an arc around Light, with Pick up (Ride / Get off near a vehicle), Relic, Heal, Swap and Throw beside them; drag the right side to look.<br>
+<b>Houses:</b> walk in through the doors; the roof lifts away inside. Rooms hold loot on their rugs, and walls protect: no swing, arrow, throw, relic or Astra passes between inside and outside.<br>
+<b>Vehicles:</b> bicycles, tricycles, Luna mopeds and cars stand along the roads. F to ride, steer with the stick, fastest on roads. A hit knocks you off a cycle or moped; a car takes half the damage and rams warriors in its way.<br>
+<b>Weapons:</b> swords are fast, gadas break guards, a dhal shield parries, spears out-reach but feel cramped indoors, a bhala or gada can be thrown (G) and picked up again where it lands, bows need arrows, chakras return, relics call fire, water, wind or thunder.<br>
 <b>Real map:</b> the top strip shows the real area and road you are on; street names float over nearby roads, and the minimap and big map (M) carry the real names.<br><b>Places:</b> armouries and vaults hold weapons, healing caves restore you, gurukuls train you, bazaars trade, forges upgrade, sanctuaries are peaceful, the colosseum guardian guards a mythic reward.`;
 
 export class BattleRoyale {
@@ -230,6 +232,8 @@ export class BattleRoyale {
   }
   use(t) {
     const P = this.view.local; if (!P) return;
+    if (t.unride) { if (this.mode === 'client') { P.unrideT = this.sim.t + 1.2; this.sim.dismount(P); this.net.toHost({ k: 'unride' }); } else this.sim.dismount(P); return; }
+    if (t.veh) { if (this.mode === 'client') this.net.toHost({ k: 'ride', vid: t.veh.id }); else this.sim.mount(P, t.veh.id); return; }
     if (this.mode === 'client') { this.net.toHost(t.loot ? { k: 'pick', lid: t.loot.lid } : { k: 'use', obj: t.obj.id ?? t.obj, i: t.i }); return; }
     if (t.loot) this.sim.pickup(P, t.loot.lid);
     else this.sim.interact(P, t.obj.id ?? t.obj, t.i != null ? { i: t.i } : undefined);
@@ -242,10 +246,10 @@ export class BattleRoyale {
       const act = !this.ended && !$('#brTrade').classList.contains('show') ? view.readLocal(dt) : null;
       if (act && P) {
         const I = P.input; I.block = act.block;
-        for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'astra', 'relic', 'heal', 'swap']) if (act[k]) I[k] = true;
+        for (const k of ['light', 'heavy', 'dodge', 'jump', 'special', 'astra', 'relic', 'heal', 'swap', 'throw']) if (act[k]) I[k] = true;
         if (P.state === 'plane' && act.use) I.jump = true;
         if (act.use) { const t = view.useTarget(); if (t) this.use(t); }
-        if (this.mode === 'client') { const a = {}; let any = false; for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap']) if (act[k]) { a[k] = 1; any = true; } if (any) this.net.toHost({ k: 'a', ...a }); }
+        if (this.mode === 'client') { const a = {}; let any = false; for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap', 'throw']) if (act[k]) { a[k] = 1; any = true; } if (any) this.net.toHost({ k: 'a', ...a }); }
       }
       this.acc += dt; let n = 0;
       while (this.acc >= STEP && n < 4) { for (const p of sim.players) { p.ox = p.x; p.oy = p.y; p.oz = p.z; } sim.step(STEP); this.acc -= STEP; n++; }
@@ -329,13 +333,15 @@ export class BattleRoyale {
       const order = { plane: 0, fall: 1, ground: 2 };
       if (order[state] != null && order[state] >= (order[p.state] ?? 3)) p.state = state;
       if (p.state !== 'plane') {
-        const now = sim.t, gap = Math.max(0.05, now - (p.netT || now)), lim = (p.state === 'fall' ? 40 : 16) * gap + 4;
+        const now = sim.t, gap = Math.max(0.05, now - (p.netT || now)), lim = (p.state === 'fall' ? 40 : p.ride != null ? MAX_RIDE_SPEED + 4 : 16) * gap + 4;
         const d = Math.hypot(x - (p.tx ?? p.x), z - (p.tz ?? p.z));
         if (d <= lim || p.state === 'fall' || !p.seenSnap) { p.tx = x; p.ty = y; p.tz = z; p.seenSnap = true; } // reject impossible jumps (speed clamp)
         p.netT = now;
       }
       p.yaw = yaw; p.vx = vx; p.vz = vz; p.glide = !!glide; p.aimYaw = ay; p.aimPitch = ap; p.input.aimDist = ad; p.input.mx = mx; p.input.mz = mz; p.input.block = !!b;
-    } else if (m.k === 'a') { for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap']) if (m[k]) p.input[k] = true; }
+    } else if (m.k === 'a') { for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap', 'throw']) if (m[k]) p.input[k] = true; }
+    else if (m.k === 'ride') sim.mount(p, m.vid);
+    else if (m.k === 'unride') { if (p.ride != null) sim.dismount(p); }
     else if (m.k === 'pick') sim.pickup(p, m.lid);
     else if (m.k === 'use') sim.interact(p, m.obj, m.i != null ? { i: m.i } : undefined);
   }

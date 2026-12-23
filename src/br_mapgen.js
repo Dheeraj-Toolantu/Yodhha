@@ -10,6 +10,7 @@
 import { makeRng } from './net.js';
 import { FEATURE, THEMES, VALIDATION } from './br_rules.js';
 import { planHome, WALL_H } from './br_house.js';
+import { placeVehicles } from './br_vehicles.js';
 
 export const Z = { FIELD: 0, FOREST: 1, BAZAAR: 2, FORGE: 3, WATER: 4, COLOSSEUM: 5, SANCT: 6, EXCLUDED: 7, VILLAGE: 8 };
 export const RD = { NONE: 0, LOCAL: 1, ARTERIAL: 2, HIGHWAY: 3, BRIDGE: 4 };
@@ -118,6 +119,7 @@ export function generateMap(features, opts, qualityName = 'high', seed = 1) {
     if (report.status !== 'fail' || report.fatal) break;
   }
   if (report.status === 'fail') report.status = 'rejected';
+  if (opts.vehicles !== false) map.vehicles = placeVehicles(map, map.seed, qualityName); else map.vehicles = [];
   report.ms = Math.round(performance.now() - t0);
   map.report = report;
   return map;

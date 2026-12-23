@@ -8,7 +8,7 @@ import { ITEM } from './br_rules.js';
 const PREFIX = 'yoddha2-br-';
 const MAX_PEERS = 7;
 const CHUNK = 48000;
-const VIS_EVENTS = new Set(['hit', 'block', 'parry', 'guardBreak', 'dodged', 'atk', 'shoot', 'impact', 'quake', 'relic', 'bolt', 'flame', 'tide', 'healStart', 'sfx', 'jump', 'land', 'pick', 'msg', 'swap', 'zone', 'tunnel', 'forged', 'lore', 'tradeMenu', 'kill', 'win', 'lootAdd', 'lootDel']);
+const VIS_EVENTS = new Set(['hit', 'block', 'parry', 'guardBreak', 'dodged', 'atk', 'shoot', 'impact', 'quake', 'relic', 'bolt', 'flame', 'tide', 'healStart', 'sfx', 'jump', 'land', 'pick', 'msg', 'swap', 'zone', 'tunnel', 'forged', 'lore', 'tradeMenu', 'kill', 'win', 'lootAdd', 'lootDel', 'throw', 'ride', 'crash', 'wallBlock']);
 const LOCAL_EVENTS = new Set(['atk', 'healStart', 'jump', 'sfx', 'swap', 'land', 'special', 'astra']);
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 
@@ -101,8 +101,10 @@ export function packSnapshot(sim, events) {
     p.act ? [p.act.type, r2(p.act.t), r2(p.act.wind || 0), r2(p.act.dur), p.act.heavy ? 1 : 0, p.act.fam || p.act.el || p.act.kind || '', p.act.pose || ''] : 0,
     p.blocking ? 1 : 0, r2(p.stun), p.swim ? 1 : 0, p.glide ? 1 : 0, p.kills, p.place, p.cur, p.weapons.map((w) => w?.id || 0), p.shield?.id || 0, p.maxHp, p.channel ? [p.channel.type, r2(p.channel.t), p.channel.dur] : 0, r2(p.downT || 0)]);
   const pr = sim.proj.map((q) => [q.id, q.type, r1(q.x), r2(q.y), r1(q.z), r1(q.vx), r1(q.vy), r1(q.vz), q.el || 0]);
+  // vehicles that are ridden or moved in the last few seconds (the rest stay where the map put them)
+  const vh = (sim.vehicles || []).filter((v) => v.rider != null || sim.t - v.moveT < 4).map((v) => [v.id, r1(v.x), r1(v.z), r2(v.yaw), v.rider ?? 0, r1(v.speed)]);
   const Zn = sim.zone;
-  return { k: 's', t: r2(sim.t), ph: sim.phase, ft: r2(sim.flight.t), z: [r1(Zn.x), r1(Zn.z), r1(Zn.r), Zn.stage, Zn.phase, r1(Zn.t), Zn.dps], P, pr, ev: events.filter((e) => VIS_EVENTS.has(e.type)), feed: sim.feed, over: sim.over ? 1 : 0 };
+  return { k: 's', vh, t: r2(sim.t), ph: sim.phase, ft: r2(sim.flight.t), z: [r1(Zn.x), r1(Zn.z), r1(Zn.r), Zn.stage, Zn.phase, r1(Zn.t), Zn.dps], P, pr, ev: events.filter((e) => VIS_EVENTS.has(e.type)), feed: sim.feed, over: sim.over ? 1 : 0 };
 }
 export function applySnapshot(sim, s, localId, onEvent) {
   sim.t = s.t; sim.phase = s.ph; sim.flight.t = s.ft;
@@ -124,6 +126,18 @@ export function applySnapshot(sim, s, localId, onEvent) {
     if (!p.alive) p.state = 'dead';
   }
   sim.proj = s.pr.map((q) => ({ id: q[0], type: q[1], x: q[2], y: q[3], z: q[4], vx: q[5], vy: q[6], vz: q[7], el: q[8] || null }));
+  // vehicles: positions from the host, except the one this device is riding (it steers that itself)
+  const listed = new Set(), me = sim.players.find((q) => q.id === localId);
+  for (const [id, x, z, yaw, rider, speed] of s.vh || []) {
+    const v = sim.vehicles?.[id]; if (!v) continue; listed.add(id);
+    const riderId = rider || null;
+    if (me && riderId === localId) { if (me.ride == null && (me.unrideT || 0) < sim.t && me.alive) { me.ride = id; v.rider = localId; v.x = x; v.z = z; v.yaw = yaw; v.speed = 0; me.x = x; me.z = z; } continue; }
+    if (me && me.ride === id && riderId !== localId) { me.ride = null; } // the host says you are off
+    for (const q of sim.players) if (q.id !== localId && (q.ride === id) && q.id !== riderId) q.ride = null;
+    v.rider = riderId; v.x = x; v.z = z; v.yaw = yaw; v.speed = speed;
+    const r = riderId && sim.players.find((q) => q.id === riderId); if (r) r.ride = id;
+  }
+  for (const v of sim.vehicles || []) if (!listed.has(v.id) && v.rider != null && v.rider !== localId) { const r = sim.players.find((q) => q.id === v.rider); if (r) r.ride = null; v.rider = null; }
   sim.feed = s.feed || [];
   sim.over = !!s.over;
   for (const e of s.ev) {

@@ -8,11 +8,14 @@
 import { makeRng } from './net.js';
 import { Z, RD } from './br_mapgen.js';
 import { HomeIndex, navThrough } from './br_house.js';
+import { VEHICLES, MAX_RIDE_SPEED } from './br_vehicles.js';
 import { FAMILIES, ELEMENTS, TIER, ITEM, LOOT_TABLES, LOOT_RULES, TRADES, weaponStats, BOTS, CHAINS, COMBO_MULT, SIGNATURES, ASTRA_MAX } from './br_rules.js';
 
 const TAU = Math.PI * 2;
 const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// Thrown weapons: speed (m/s), gravity, reach, damage multiplier of the weapon's own blow.
+const THROWN = { bhala: { speed: 30, grav: 9, range: 34, mult: 1.9, wind: 0.28, down: false }, gada: { speed: 19, grav: 16, range: 16, mult: 1.6, wind: 0.36, down: true } };
 export const BODY_R = 0.6; // body radius between warriors
 export const RUN = 6.8, SWIM = 3.0, PLANE_Y = 170, PLANE_SPEED = 42;
 const ZONE_PLAN = [ // wait, shrink seconds, damage per second outside
@@ -42,6 +45,7 @@ export class BRSim {
     this.cg = { G, n, cells: new Map() };
     const boxes = []; for (const s of map.structures) { if (s.solid) boxes.push(s); if (s.walls) for (const w of s.walls) boxes.push({ ...w, k: w.furn ? 'furn' : 'wall', home: s }); }
     this.homes = new HomeIndex(map.structures.filter((s) => s.walk), map.W);
+    this.vehicles = (map.vehicles || []).map((v) => ({ ...v, yaw: v.rot, speed: 0, rider: null, moveT: -9 }));
     for (const s of boxes) {
       const c = Math.cos(s.rot), sn = Math.sin(s.rot), box = { x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, c, s: sn, h: s.h, k: s.k, poi: s.poi, home: s.home };
       const r = Math.hypot(box.hw, box.hd);
@@ -198,6 +202,7 @@ export class BRSim {
       if (this.authority && p.ai) p.ai.think(dt);
       if (this.authority || p.local) this.stepPlayer(p, dt);
     }
+    this.stepVehicles();
     if (this.authority) {
       this.stepProj(dt); this.stepMarks(dt); this.stepTrials();
       // walking over ammunition, coins, materials and consumables picks them up
@@ -238,6 +243,7 @@ export class BRSim {
     if (p.buffs.heal > 0) { const h = Math.min(p.buffs.heal, 10 * dt); p.buffs.heal -= h; p.hp = Math.min(p.maxHp, p.hp + h); }
     if (p.remote && this.authority) return this.stepRemote(p, dt); // an online player's own device moves them
     if (p.state === 'fall') return this.stepFall(p, dt);
+    if (p.ride != null) return this.stepRide(p, dt);
     // ground movement
     const speedMul = (p.perks.speed ? 1.1 : 1) * (p.blocking ? 0.42 : 1) * (p.channel ? 0.35 : 1) * (p.act?.slow ?? 1);
     let mx = I.mx, mz = I.mz; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
@@ -319,6 +325,7 @@ export class BRSim {
   stats(p) { const w = this.weapon(p); return weaponStats(w ? ITEM[w.id] : null); }
   stepActions(p, dt, swim) {
     const I = p.input, A = p.act;
+    if (p.ride != null) { I.light = I.heavy = I.dodge = I.special = I.astra = I.relic = I.heal = I.throw = I.block = false; p.blocking = false; if (I.swap) { I.swap = false; if (p.weapons[1 - p.cur]) { p.cur = 1 - p.cur; this.ev('swap', { pid: p.id }); } } return; }
     if (I.swap) { I.swap = false; if (!A && p.weapons[1 - p.cur]) { p.cur = 1 - p.cur; this.ev('swap', { pid: p.id }); } }
     // block (hold) and parry window
     const canBlock = !swim && !A && p.stun <= 0 && p.st > 2;
@@ -341,6 +348,110 @@ export class BRSim {
     if (p.bufAs > this.t && !p.act && p.stun <= 0 && !(p.downT > 0)) { p.bufAs = 0; this.useAstra(p); }
     if (I.relic) { I.relic = false; this.useRelic(p); }
     if (I.heal) { I.heal = false; this.useHeal(p); }
+    if (I.throw) { I.throw = false; this.startThrow(p); }
+  }
+  // ---------------------------------------------------------------- throwing a bhala or a gada
+  // The weapon leaves your hand: a spear flies flat and far, a gada is heavy and short but knocks
+  // down. Where it lands it lies as loot, so you (or anyone) can pick it up again.
+  canThrow(p) { const w = this.weapon(p); return w && THROWN[ITEM[w.id]?.fam] ? THROWN[ITEM[w.id].fam] : null; }
+  startThrow(p) {
+    const T = this.canThrow(p);
+    if (!T || p.act || p.stun > 0 || p.downT > 0 || p.swim || p.blocking) return;
+    if (p.sanct) { this.ev('msg', { pid: p.id, msg: 'Sanctuary: no fighting here', quiet: true }); return; }
+    if (p.st < 14) { this.ev('msg', { pid: p.id, msg: 'Too tired to throw', quiet: true }); return; }
+    p.st -= 14;
+    p.act = { type: 'throw', t: 0, wind: T.wind, dur: T.wind + 0.38, fam: ITEM[this.weapon(p).id].fam, pose: 'throwR', done: false, slow: 0.35 };
+    this.ev('sfx', { pid: p.id, s: 'whoosh' });
+  }
+  releaseThrow(p, A) {
+    const w = this.weapon(p); if (!w) return; const it = ITEM[w.id], T = THROWN[it.fam]; if (!T) return;
+    const st = weaponStats(it), yaw = p.aimYaw ?? p.yaw, pitch = clamp(p.aimPitch ?? 0, -0.3, 0.5);
+    const sp = T.speed, d = p.input.aimDist || 18, lift = T.grav * Math.min(d, T.range) / (2 * sp * sp); // aim so it arrives at the target's height
+    this.proj.push({ id: this.projId++, type: 'throw:' + w.id, owner: p.id, x: p.x + Math.sin(yaw) * 0.7, y: p.y + 1.6, z: p.z + Math.cos(yaw) * 0.7,
+      vx: Math.sin(yaw) * sp * Math.cos(pitch), vy: Math.sin(pitch) * sp + lift * sp, vz: Math.cos(yaw) * sp * Math.cos(pitch), grav: T.grav,
+      dmg: st.dmg * T.mult, range: T.range * 1.6, dist: 0, hitSet: new Set(), down: T.down, el: w.el || null, item: { ...w }, thrown: true });
+    p.weapons[p.cur] = null; if (p.weapons[1 - p.cur]) p.cur = 1 - p.cur;
+    this.ev('throw', { pid: p.id, fam: it.fam, x: p.x, z: p.z });
+  }
+  // A thrown weapon comes to rest: it becomes loot where it fell (never inside a wall or in deep water).
+  landThrown(pr) {
+    let x = pr.x - pr.vx * 0.02, z = pr.z - pr.vz * 0.02; const pos = { x, z }; this.collide(pos, 0.4); x = pos.x; z = pos.z;
+    if (this.map.deep(x, z)) { const o = this.players.find((q) => q.id === pr.owner); if (o) this.ev('msg', { pid: o.id, msg: 'Your weapon sank in the water', quiet: true }); return; }
+    this.dropItem(pr.item, x, z, true);
+  }
+  // ---------------------------------------------------------------- riding
+  vehicleNear(p, r = 2.6) { let best = null, bd = r; for (const v of this.vehicles) { if (v.rider) continue; const d = Math.hypot(v.x - p.x, v.z - p.z); if (d < bd) { bd = d; best = v; } } return best; }
+  mount(p, vid) {
+    const v = this.vehicles[vid]; if (!v || v.rider || !p.alive || p.state !== 'ground' || p.ride != null || p.act || p.swim) return false;
+    if (Math.hypot(v.x - p.x, v.z - p.z) > 3.2) return false;
+    v.rider = p.id; p.ride = v.id; p.blocking = false; p.x = v.x; p.z = v.z; p.yaw = v.yaw; p.vx = p.vz = 0; v.speed = 0; v.moveT = this.t;
+    this.ev('ride', { pid: p.id, vid: v.id, kind: v.kind, on: 1 }); return true;
+  }
+  dismount(p, thrown = false) {
+    const v = this.vehicles[p.ride]; p.ride = null; if (!v) return;
+    v.rider = null; v.moveT = this.t; const K = VEHICLES[v.kind];
+    // step off to the side, or behind if that side is blocked
+    const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+    for (const [ox, oz] of [[c * (K.r + 0.8), -sn * (K.r + 0.8)], [-c * (K.r + 0.8), sn * (K.r + 0.8)], [-sn * (K.r + 1), -c * (K.r + 1)]]) { const x = v.x + ox, z = v.z + oz; if (!this.solidAt(x, z) && !this.map.deep(x, z)) { p.x = x; p.z = z; break; } }
+    const pos = { x: p.x, z: p.z }; this.collide(pos, 0.5); p.x = pos.x; p.z = pos.z;
+    p.vx = Math.sin(v.yaw) * v.speed * (thrown ? 0.5 : 0.15); p.vz = Math.cos(v.yaw) * v.speed * (thrown ? 0.5 : 0.15); v.speed = 0;
+    if (thrown) { p.downT = 0.9; p.stun = 0.4; }
+    this.ev('ride', { pid: p.id, vid: v.id, kind: v.kind, on: 0, thrown: thrown ? 1 : 0 });
+  }
+  // Steering: the stick points where you want to go; the vehicle turns toward it at its own rate,
+  // full speed on roads, slower off them; water and walls stop it.
+  stepRide(p, dt) {
+    const v = this.vehicles[p.ride], I = p.input, map = this.map;
+    if (!v || v.rider !== p.id || p.state !== 'ground') { p.ride = null; if (v && v.rider === p.id) v.rider = null; return; }
+    const K = VEHICLES[v.kind]; let mx = I.mx, mz = I.mz; const ml = Math.min(1, Math.hypot(mx, mz));
+    const k0 = map.idx(v.x, v.z), onRoad = k0 >= 0 && map.road[k0] > 0, surf = onRoad ? 1 : K.off;
+    let target = 0;
+    if (ml > 0.15 && p.stun <= 0) {
+      const want = Math.atan2(mx, mz), d = wrap(want - v.yaw), turnK = K.pedal || K.two ? 1 : Math.min(1, 0.25 + Math.abs(v.speed) / 4);
+      v.yaw = wrap(v.yaw + clamp(d, -K.turn * dt * turnK, K.turn * dt * turnK));
+      target = K.max * surf * ml * (Math.abs(d) > 1.6 ? 0.25 : 1 - Math.abs(d) * 0.25);
+    }
+    const a = target > v.speed ? K.acc : K.brake * (target === 0 ? 0.6 : 1);
+    v.speed += clamp(target - v.speed, -a * dt, a * dt);
+    const nx = v.x + Math.sin(v.yaw) * v.speed * dt, nz = v.z + Math.cos(v.yaw) * v.speed * dt;
+    if (map.deep(nx, nz) || map.zoneAt(nx, nz) === Z.EXCLUDED || (K.enclosed && this.homes?.at(nx, nz, 0.6))) { v.speed = 0; }
+    else {
+      const pos = { x: nx, z: nz }; this.collide(pos, K.r);
+      const pushed = Math.hypot(pos.x - nx, pos.z - nz); if (pushed > 0.02) { if (v.speed > 9) this.ev('crash', { x: pos.x, z: pos.z, pid: p.id }); v.speed *= pushed > 0.15 ? 0.3 : 0.85; }
+      v.x = pos.x; v.z = pos.z;
+    }
+    if (Math.abs(v.speed) > 0.05) v.moveT = this.t;
+    p.x = v.x; p.z = v.z; p.yaw = v.yaw; p.vx = Math.sin(v.yaw) * v.speed; p.vz = Math.cos(v.yaw) * v.speed;
+    p.ground = map.ground(p.x, p.z); p.y = p.ground; p.vy = 0; p.swim = false;
+    const zone = map.zoneAt(p.x, p.z); p.inForest = zone === Z.FOREST; p.sanct = zone === Z.SANCT;
+    if (!p.act) p.st = Math.min(p.maxSt, p.st + (K.pedal ? 6 : 18) * dt);
+    if (I.jump) { I.jump = false; }
+    if (!this.authority && !p.local) return;
+    this.stepActions(p, dt, false);
+    if (this.authority) {
+      if (!p.boss && !this.inZone(p.x, p.z) && this.zone.dps) this.damage(null, p, this.zone.dps * dt, 'zone');
+      this.ram(p, v, K);
+    }
+  }
+  // A moped or car at speed knocks warriors down.
+  ram(p, v, K) {
+    if (!K.ram || v.speed < 7) return;
+    for (const o of this.players) {
+      if (o === p || !o.alive || o.state !== 'ground' || o.ride != null) continue;
+      if (Math.hypot(o.x - v.x, o.z - v.z) > K.r + 0.7) continue;
+      if ((o.ramT || 0) > this.t) continue; o.ramT = this.t + 1.2;
+      this.hit(p, o, v.speed * K.ram, { knock: 8, down: true, big: true, unblockable: true, fam: 'ram' });
+      v.speed *= K.enclosed ? 0.75 : 0.45;
+    }
+  }
+  // Vehicles ridden by online players follow them (their own device steers).
+  stepVehicles() {
+    for (const v of this.vehicles) {
+      if (v.rider == null) continue;
+      const r = this.players.find((q) => q.id === v.rider);
+      if (!r || !r.alive || r.ride !== v.id || r.state === 'dead') { v.rider = null; v.speed = 0; if (r) r.ride = null; continue; }
+      if (r.remote && this.authority) { const d = Math.hypot(r.x - v.x, r.z - v.z); v.speed = Math.hypot(r.vx, r.vz); v.x = r.x; v.z = r.z; v.yaw = r.yaw; if (d > 0.01) v.moveT = this.t; this.ram(r, v, VEHICLES[v.kind]); }
+    }
   }
   startAttack(p, heavy) {
     const s = this.stats(p), fam = s, w = this.weapon(p);
@@ -371,6 +482,7 @@ export class BRSim {
     A.t += dt;
     if (A.type === 'attack' && !A.done && A.t >= A.wind) { A.done = true; if (this.authority) this.resolveAttack(p, A); }
     if (A.type === 'relic' && !A.done && A.t >= A.wind) { A.done = true; if (this.authority) this.resolveRelic(p, A); }
+    if (A.type === 'throw' && !A.done && A.t >= A.wind) { A.done = true; if (this.authority) this.releaseThrow(p, A); }
     if ((A.type === 'special' || A.type === 'astra') && this.authority) this.runSignature(p, A, dt);
     if (A.type === 'heal' && A.t >= A.dur) { if (this.authority) { const it = ITEM[A.item]; if (it.kind === 'stam') p.st = p.maxSt; else p.buffs.heal += it.heal; } this.ev('sfx', { pid: p.id, s: 'heal' }); }
     if (A.t >= A.dur) p.act = null;
@@ -422,6 +534,13 @@ export class BRSim {
   // Damage pipeline: sanctuary -> i-frames -> block/parry -> armour, scrolls and wards -> hp.
   hit(att, def, dmg, o = {}) {
     if (!def.alive) return;
+    // Walls protect: no blow, blast or beam passes between the inside of a house and the outside
+    // (projectiles are stopped by the walls themselves as they fly).
+    if (att && att !== def && !o.proj && (this.homes?.at(att.x, att.z, 0.2) || this.homes?.at(def.x, def.z, 0.2)) && this.wallBetween(att.x, att.z, def.x, def.z)) { this.ev('wallBlock', { pid: att.id, x: def.x, z: def.z }); return 'wall'; }
+    if (def.ride != null) { // riders: a car's body takes half; anyone on a cycle or moped is knocked off
+      const v = this.vehicles[def.ride], K = v && VEHICLES[v.kind];
+      if (K?.enclosed) dmg *= K.armour; else if (K) { this.dismount(def, true); o = { ...o, down: true }; }
+    }
     if (def.sanct || att?.sanct) { this.ev('msg', { pid: att?.id, msg: 'Sanctuary: no fighting here', quiet: true }); return; }
     if (def.iframes > 0) { this.ev('dodged', { pid: def.id }); return; }
     const ax = att ? att.x : def.x, az = att ? att.z : def.z;
@@ -459,6 +578,7 @@ export class BRSim {
   }
   kill(p, killer, how) {
     if (!p.alive) return;
+    if (p.ride != null) this.dismount(p);
     p.alive = false; p.hp = 0; p.act = null; p.channel = null; p.state = 'dead';
     p.place = this.players.filter((q) => q.alive && !q.boss).length + (p.boss ? 0 : 1);
     if (killer && killer !== p) killer.kills++;
@@ -494,9 +614,9 @@ export class BRSim {
       for (let s = 0; s < steps; s++) {
         const sx = pr.vx * dt / steps, sy = pr.vy * dt / steps, sz = pr.vz * dt / steps;
         pr.x += sx; pr.y += sy; pr.z += sz; pr.dist += Math.hypot(sx, sy, sz);
-        if (pr.dist > pr.range) { if (pr.returns && !pr.back) { pr.back = true; pr.hitSet.clear(); } else return false; }
-        if (!map.inBounds(pr.x, pr.z) || pr.y < map.terrain(pr.x, pr.z) - 0.2) { this.ev('impact', { x: pr.x, y: pr.y, z: pr.z, ptype: pr.type }); if (pr.returns && !pr.back) { pr.back = true; continue; } return false; }
-        if (this.solidAt(pr.x, pr.z, pr.y)) { this.ev('impact', { x: pr.x, y: pr.y, z: pr.z, ptype: pr.type }); if (pr.returns && !pr.back) { pr.back = true; continue; } return false; }
+        if (pr.dist > pr.range) { if (pr.returns && !pr.back) { pr.back = true; pr.hitSet.clear(); } else { if (pr.thrown) this.landThrown(pr); return false; } }
+        if (!map.inBounds(pr.x, pr.z) || pr.y < map.terrain(pr.x, pr.z) - 0.2) { this.ev('impact', { x: pr.x, y: pr.y, z: pr.z, ptype: pr.type }); if (pr.returns && !pr.back) { pr.back = true; continue; } if (pr.thrown) this.landThrown(pr); return false; }
+        if (this.solidAt(pr.x, pr.z, pr.y)) { this.ev('impact', { x: pr.x, y: pr.y, z: pr.z, ptype: pr.type }); if (pr.returns && !pr.back) { pr.back = true; continue; } if (pr.thrown) this.landThrown(pr); return false; }
         for (const o of this.players) {
           if (!o.alive || o.id === pr.owner || o.state !== 'ground' || pr.hitSet.has(o.id)) continue;
           const dx = o.x - pr.x, dz = o.z - pr.z, dy = o.y + 1.1 - pr.y;
@@ -507,6 +627,7 @@ export class BRSim {
             if (pr.el === 'fire' && r === 'hit') o.burn = { t: 3, by: owner?.id };
             if (pr.pierce > 0) { pr.pierce--; continue; }
             if (pr.returns) { if (!pr.back) { pr.back = true; pr.hitSet.clear(); } continue; }
+            if (pr.thrown) { pr.vx *= -0.15; pr.vz *= -0.15; this.landThrown(pr); }
             return false;
           }
         }
@@ -801,6 +922,8 @@ class BotBrain {
     // attack
     if (!I.block && !p.act && p.st > 15) {
       if (st.kind === 'ranged') { if (d < st.range * 0.9 && s.rnd() < 0.35 + this.skill * 0.4) { if (st.ammo && p.arrows + p.arrowsEl <= 0) I.swap = true; else { I.light = s.rnd() > 0.25; I.heavy = !I.light; } } }
+      // a spare weapon in the other hand: hurl the bhala or gada at a foe closing in
+      else if (d > 7 && d < 17 && s.canThrow(p) && p.weapons[1 - p.cur] && !p.act && p.st > 30 && s.rnd() < 0.06 * this.skill && !s.wallBetween(p.x, p.z, foe.x, foe.z)) I.throw = true;
       else if (d < st.range + 0.6) {
         const chaining = p.combo > 0 && s.t - (p.lastHitT || -9) < 0.7; // keep a landed chain going
         const go = whiff ? 0.9 : chaining ? 0.75 + this.skill * 0.2 : 0.4 + this.skill * 0.4;

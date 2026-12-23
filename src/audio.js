@@ -114,6 +114,10 @@ export class AudioEngine {
         this.play('boom');
         this.tone(t, { f: 220, f2: 55, type: 'sawtooth', vol: 0.18, dec: 1.4 }).connect(this.verb);
         break;
+      case 'bell': this.tone(t, { f: 2100, f2: 2080, type: 'sine', vol: 0.09, dec: 0.5 }); this.tone(t + 0.12, { f: 2100, f2: 2080, type: 'sine', vol: 0.07, dec: 0.45 }); break; // a cycle bell
+      case 'engine': this.tone(t, { f: 55, f2: 140, type: 'sawtooth', vol: 0.12, dec: 0.45 }); this.tone(t + 0.05, { f: 110, f2: 70, type: 'square', vol: 0.05, dec: 0.4 }); break; // a moped or car starting
+      case 'horn': this.tone(t, { f: 420, f2: 410, type: 'square', vol: 0.06, dec: 0.35 }); this.tone(t, { f: 530, f2: 520, type: 'square', vol: 0.05, dec: 0.35 }); break;
+      case 'crash': this.noiseHit(t, { freq: 600, sweep: 200, q: 0.6, vol: 0.35, dec: 0.3 }); this.tone(t, { f: 80, f2: 40, vol: 0.2, dec: 0.2 }); break;
       case 'ui': this.tone(t, { f: 660, type: 'triangle', vol: 0.08, dec: 0.08 }); break;
       case 'uiBig': this.tone(t, { f: 440, type: 'triangle', vol: 0.1, dec: 0.15 }); this.tone(t + 0.06, { f: 880, type: 'triangle', vol: 0.08, dec: 0.25 }); break;
     }
