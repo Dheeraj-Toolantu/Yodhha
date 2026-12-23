@@ -248,9 +248,10 @@ export class BattleRoyale {
         if (this.mode === 'client') { const a = {}; let any = false; for (const k of ['light', 'heavy', 'dodge', 'special', 'astra', 'relic', 'heal', 'swap']) if (act[k]) { a[k] = 1; any = true; } if (any) this.net.toHost({ k: 'a', ...a }); }
       }
       this.acc += dt; let n = 0;
-      while (this.acc >= STEP && n < 4) { sim.step(STEP); this.acc -= STEP; n++; }
+      while (this.acc >= STEP && n < 4) { for (const p of sim.players) { p.ox = p.x; p.oy = p.y; p.oz = p.z; } sim.step(STEP); this.acc -= STEP; n++; }
       if (n === 4) this.acc = 0;
-      if (this.mode !== 'offline') { interpolate(sim, P?.id, dt); this.netTick(dt); }
+      if (this.mode !== 'offline') { interpolate(sim, P?.id, dt); this.netTick(dt); if (this.mode === 'client') for (const p of sim.players) if (p !== P) { p.ox = p.x; p.oy = p.y; p.oz = p.z; } }
+      view.alpha = Math.min(1, this.acc / STEP); // draw between the last two simulation steps: smooth at any frame rate
     }
     view.update(paused ? 0 : dt);
     this.g.fx.update(paused ? 0 : dt, this.g.camera);

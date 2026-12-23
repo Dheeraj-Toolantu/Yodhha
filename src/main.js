@@ -178,10 +178,12 @@ class Game {
     if (A.acc < 2.5) return;
     const ms = (A.acc / A.n) * 1000; A.acc = 0; A.n = 0;
     let k = A.k;
-    if (ms > 26 && k > 0.6) k = Math.max(0.6, k - 0.15);
-    else if (ms < 15 && k < 1) k = Math.min(1, k + 0.1);
+    // only when it is really struggling (under ~24 fps), and never softer than 80%: a blurry
+    // picture is worse than a few dropped frames
+    if (ms > 42 && k > 0.8) k = Math.max(0.8, k - 0.1);
+    else if (ms < 22 && k < 1) k = Math.min(1, k + 0.1);
     if (k === A.k) return;
-    A.k = k; const pr = Math.max(0.6, this.q.pr * k);
+    A.k = k; const pr = Math.max(1, this.q.pr * k);
     this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr); this.composer.setSize(innerWidth, innerHeight);
   }
   initRenderer() {

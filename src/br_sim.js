@@ -13,6 +13,7 @@ import { FAMILIES, ELEMENTS, TIER, ITEM, LOOT_TABLES, LOOT_RULES, TRADES, weapon
 const TAU = Math.PI * 2;
 const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const BODY_R = 0.6; // body radius between warriors
 export const RUN = 6.8, SWIM = 3.0, PLANE_Y = 170, PLANE_SPEED = 42;
 const ZONE_PLAN = [ // wait, shrink seconds, damage per second outside
   [70, 40, 1.5], [50, 35, 2.5], [45, 30, 4], [40, 25, 6], [30, 20, 9], [25, 15, 14],
@@ -250,6 +251,13 @@ export class BRSim {
     const nx = p.x + p.vx * dt, nz = p.z + p.vz * dt;
     const zc = map.zoneAt(nx, nz);
     if (zc !== Z.EXCLUDED) { p.x = nx; p.z = nz; } else { p.vx = p.vz = 0; }
+    // Warriors have bodies: a soft push apart so they never stand inside each other (a dash or a
+    // dodge still slips past; the push is gentle so nobody gets pinned against a wall).
+    if (p.state === 'ground' && !(p.act && (p.act.type === 'dodge' || p.act.type === 'dash'))) for (const o of this.players) {
+      if (o === p || !o.alive || o.state !== 'ground') continue;
+      const dx = p.x - o.x, dz = p.z - o.z, d2 = dx * dx + dz * dz, R = BODY_R * 2; if (d2 >= R * R || d2 < 1e-6) continue;
+      const d = Math.sqrt(d2), push = (R - d) * (o.boss ? 1 : 0.5); p.x += dx / d * push; p.z += dz / d * push; // each side takes half
+    }
     const pos = { x: p.x, z: p.z }; this.collide(pos, 0.5); p.x = pos.x; p.z = pos.z;
     p.ground = map.ground(p.x, p.z);
     // little hop
@@ -725,7 +733,7 @@ class BotBrain {
       if (o === p || !o.alive || o.state !== 'ground' || o.sanct) continue;
       if (p.boss && o.boss) continue;
       const d = Math.hypot(o.x - p.x, o.z - p.z);
-      const range = p.boss ? (Math.hypot(o.x - p.home.x, o.z - p.home.z) < p.home.r ? 60 : 0) : o.inForest && !o.act ? 14 : s.zone.stage >= 4 ? 110 : 48;
+      const range = p.boss ? (Math.hypot(o.x - p.home.x, o.z - p.home.z) < p.home.r ? 60 : 0) : o.inForest && !o.act ? 16 : s.zone.stage >= 4 ? 110 : 64; // warriors seek each other out: more fights, less wandering
       if (d < range && d < fd) { fd = d; foe = o; }
     }
     if (p.sanct) foe = null;

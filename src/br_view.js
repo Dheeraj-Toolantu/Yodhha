@@ -8,6 +8,9 @@ import { FAMILIES, ITEM, TIER, ELEMENTS, FEATURE, THEMES, TRADES, weaponStats, L
 import { PLANE_Y } from './br_sim.js';
 import { Z } from './br_mapgen.js';
 import { itemModel, modelPose, itemTag } from './br_items.js';
+// Warriors are drawn larger than in the arena so they read well on the open battlefield (the
+// simulation's reach and hit boxes are unchanged).
+export const BR_SIZE = 1.25;
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,7 +62,7 @@ export class BRView {
     game.brStage = this.world; game.applyGrade?.();
     this.puppets = new Map(); this.projMeshes = new Map(); this.decals = [];
     this.local = sim.players.find((p) => p.local);
-    this.camYaw = Math.atan2(sim.flight.dx, sim.flight.dz); this.camPitch = 0.25; this.camDist = 7; this.camPos = new THREE.Vector3(0, PLANE_Y + 10, 0);
+    this.camYaw = Math.atan2(sim.flight.dx, sim.flight.dz); this.camPitch = 0.22; this.camDist = 6.2; this.camPos = new THREE.Vector3(0, PLANE_Y + 10, 0);
     this.prevBtn = {}; this.t = 0; this.discovered = new Set(); this.mapMarker = null;
     this.buildPlane(); this.buildLootPool(); this.buildGlider();
     // Lock-on marker under the foe your attacks will snap to.
@@ -130,6 +133,14 @@ export class BRView {
     if (p.shield && !mw.L) mw.L = 'shield';
     return mw;
   }
+  // Where to draw a player this frame: between the previous and the current simulation step
+  // (the sim runs at 30 Hz, the screen at 60+). Teleports (landing, blinks) are not blended.
+  rpos(p, out = this._rp || (this._rp = { x: 0, y: 0, z: 0 })) {
+    const a = this.alpha ?? 1;
+    if (p.ox === undefined || Math.abs(p.x - p.ox) + Math.abs(p.z - p.oz) > 6) { out.x = p.x; out.y = p.y; out.z = p.z; }
+    else { out.x = p.ox + (p.x - p.ox) * a; out.y = p.oy + (p.y - p.oy) * a; out.z = p.oz + (p.z - p.oz) * a; }
+    return out;
+  }
   puppet(p) {
     let pp = this.puppets.get(p.id);
     const key = JSON.stringify(this.modelWeapons(p));
@@ -138,6 +149,7 @@ export class BRView {
     const def = { ...base, weapons: this.modelWeapons(p) };
     const f = new Fighter(this.g, def, p.local ? 0 : 1, p.skin || 0, { noClones: true, boss: p.boss });
     if (p.local) f.addMarker(0x3ab0ff);
+    f.model.root.scale.multiplyScalar(BR_SIZE);
     if (pp) { f.cur.set(pp.f.cur); pp.f.dispose(); }
     f.setState('idle');
     pp = { f, key, mf: 0, deadT: 0 }; this.puppets.set(p.id, pp);
@@ -152,7 +164,8 @@ export class BRView {
       const want = p.state !== 'plane' && d < (pp ? 190 : 150) && !(p.state === 'dead' && pp && pp.deadT > 8);
       if (!want) { if (pp) { pp.f.dispose(); this.puppets.delete(p.id); } continue; }
       pp = this.puppet(p); const f = pp.f;
-      const ground = p.state === 'fall' ? p.y : p.swim ? -0.95 : this.map.ground(p.x, p.z);
+      const rp = this.rpos(p), px = rp.x, pz = rp.z, py = rp.y;
+      const ground = p.state === 'fall' ? py : p.swim ? -0.95 : this.map.ground(px, pz);
       const A = p.act;
       let st = 'idle', move = null;
       if (p.state === 'dead') { st = 'ko'; pp.deadT += dt; }
@@ -176,19 +189,19 @@ export class BRView {
       if (f.state !== st) { f.setState(st); if (st === 'victory') f.vic = null; }
       f.move = move || (st === 'attack' ? f.move : null);
       f.react = 'hitH';
-      f.pos.set(p.x, p.state === 'fall' ? 0 : Math.max(0, p.y - ground), p.z);
+      f.pos.set(px, p.state === 'fall' ? 0 : Math.max(0, py - ground), pz);
       f.vel.set(p.vx, 0, p.vz); f.yaw = p.yaw;
       f.hidden = false;
       f.animate(this.hitstop > 0 ? dt * 0.08 : dt, f);
-      if (A?.type === 'astra' && Math.random() < 0.5) this.g.fx.aura(V.set(p.x, ground, p.z), SIGCOL[p.defId] || 0xffd27a, 2.2, 2);
+      if (A?.type === 'astra' && Math.random() < 0.5) this.g.fx.aura(V.set(px, ground, pz), SIGCOL[p.defId] || 0xffd27a, 2.2, 2);
       f.model.root.position.y += ground;
       if (f.blob) { f.blob.position.y = ground + 0.06; f.blob.visible = p.state !== 'fall' && !p.swim; }
       if (f.marker) f.marker.position.y = ground + 0.07;
-      if (p.state === 'fall') { f.model.root.position.y = p.y; }
+      if (p.state === 'fall') { f.model.root.position.y = py; }
     }
     // the local player's glide canopy
     const L = this.local, gl = L && L.state === 'fall' && L.glide; this.glider.visible = !!gl;
-    if (gl) { this.glider.position.set(L.x, L.y + 3.4, L.z); this.glider.rotation.y = L.yaw; }
+    if (gl) { const r = this.rpos(L); this.glider.position.set(r.x, r.y + 3.4 * BR_SIZE, r.z); this.glider.rotation.y = L.yaw; }
   }
 
   // ---------------------------------------------------------------- projectiles + telegraphs
@@ -224,7 +237,7 @@ export class BRView {
     const fx = this.g.fx, au = this.g.audio, L = this.local, mine = e.pid && L && e.pid === L.id;
     const near = (x, z, r = 45) => { const c = this.focus(); return Math.hypot(x - c.x, z - c.z) < r; };
     const pl = (id) => this.sim.players.find((q) => q.id === id);
-    const at = (p, h = 1.2) => V.set(p.x, (p.state === 'fall' ? p.y : this.map.ground(p.x, p.z)) + h, p.z);
+    const at = (p, h = 1.2) => V.set(p.x, (p.state === 'fall' ? p.y : this.map.ground(p.x, p.z)) + h * BR_SIZE, p.z);
     switch (e.type) {
       case 'hit': {
         const p = pl(e.pid), by = pl(e.by); if (!p) break;
@@ -233,13 +246,14 @@ export class BRView {
         if (involved && (phys || e.big) && near(e.x, e.z, 30)) { this.hitstop = Math.max(this.hitstop || 0, [0, 0.06, 0.1, 0.14][weight]); this.g.cam.shake?.([0, 0.07, 0.16, 0.3][weight] * (mine ? 1.2 : 1)); this.punch = Math.max(this.punch || 0, weight * 0.35); }
         else if (e.big && near(e.x, e.z, 25)) this.g.cam.shake?.(e.down ? 0.2 : 0.1);
         if (near(e.x, e.z, 35) && phys && by) {
-          const ip = V.set((p.x * 2 + by.x) / 3, this.map.ground(p.x, p.z) + 1.25, (p.z * 2 + by.z) / 3);
+          const ip = V.set((p.x * 2 + by.x) / 3, this.map.ground(p.x, p.z) + 1.25 * BR_SIZE, (p.z * 2 + by.z) / 3);
           fx.burst(ip, mine ? 0xff5a4a : by?.local ? 0x7ad0ff : 0xffd8a0, 0.7 + weight * 0.35, 0.12 + weight * 0.03);
           if (weight >= 2) { fx.flash(ip, 0xffe0b0, 18 + weight * 10, 0.12); fx.ring(V2.set(p.x, this.map.ground(p.x, p.z) + 0.12, p.z), 0xffe0b0, 1.6 + weight * 0.6, 0.3); }
           if (e.down || e.heavy) fx.dust(V2.set(p.x, this.map.ground(p.x, p.z) + 0.1, p.z), 10 + weight * 6, 0xb89a7a, 1.2);
           if (e.melee) au.play(e.fam === 'gada' || e.fam === 'fists' ? 'thud' : 'clang', weight >= 2 ? 1.4 : 1);
         }
-        if (by?.local && e.el !== 'zone') this.comboHit();
+        if (by?.local && e.el !== 'zone') { this.comboHit(); this.foe = p; this.foeT = this.t; }
+        if (p?.local && by && !by.local) { this.foe = by; this.foeT = this.t; }
         const pp = this.puppets.get(p.id); if (pp) { pp.f.flash = 1; pp.f.flashC = new THREE.Color(by?.local ? 0x7ad0ff : e.el === 'fire' ? 0xff7a2a : e.el === 'thunder' ? 0xc9a6ff : 0xffb0a0); }
         if (near(e.x, e.z)) { fx.sparks(at(p), by?.local ? 0x3ab0ff : 0xffa060, 14, 5, 0.09); au.play('hit', e.dmg > 15 ? 2 : 1); }
         if (by?.local) this.popDamage(p, e.dmg, e.el, weight); else if (mine && e.dmg >= 1) this.popDamage(p, e.dmg, 'self', 1);
@@ -335,7 +349,7 @@ export class BRView {
     this.sayings = (this.sayings || []).filter((s) => s.t > 0); this.sayings.push({ p, text, t: 1.4 });
   }
   popDamage(p, dmg, el, weight = 1) {
-    const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.4, p.z).project(this.cam); if (v.z > 1) return;
+    const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.4 * BR_SIZE, p.z).project(this.cam); if (v.z > 1) return;
     const d = document.createElement('div'); d.className = 'pop brdmg' + (weight >= 2 ? ' big' : '') + (el === 'self' ? ' self' : ''); d.textContent = (el === 'self' ? '-' : '') + Math.max(1, dmg) + (weight >= 3 ? '!' : ''); d.style.color = el === 'self' ? '#ff5a5a' : el === 'fire' ? '#ff8a3a' : el === 'thunder' ? '#d2b4ff' : weight >= 2 ? '#ffd23a' : '#fff2c0';
     d.style.left = ((v.x + 1) / 2 * innerWidth + (Math.random() - 0.5) * 30) + 'px'; d.style.top = ((1 - v.y) / 2 * innerHeight) + 'px'; document.body.appendChild(d); setTimeout(() => d.remove(), 900);
   }
@@ -354,7 +368,7 @@ export class BRView {
     });
     add(document, 'mouseup', (e) => { if (e.button === 0) this.mouse.l = false; if (e.button === 2) this.mouse.r = false; });
     add(cv, 'contextmenu', (e) => e.preventDefault());
-    add(document, 'mousemove', (e) => { if (document.pointerLockElement !== cv) return; this.camYaw -= e.movementX * 0.0026; this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.0022, -0.45, 1.1); });
+    add(document, 'mousemove', (e) => { if (document.pointerLockElement !== cv) return; this.lookT = this.t; this.camYaw -= e.movementX * 0.0026; this.camPitch = THREE.MathUtils.clamp(this.camPitch + e.movementY * 0.0022, -0.45, 1.1); });
     add(cv, 'wheel', (e) => { this.camDist = THREE.MathUtils.clamp(this.camDist + Math.sign(e.deltaY) * 0.8, 4, 14); }, { passive: true });
     this.keys = {};
     add(document, 'keydown', (e) => {
@@ -367,11 +381,11 @@ export class BRView {
     // touch look: drag anywhere on the right side that is not a button
     const look = $('#brLook'); let lid = null, lx = 0, ly = 0;
     add(look, 'touchstart', (e) => { for (const t of e.changedTouches) if (lid === null) { lid = t.identifier; lx = t.clientX; ly = t.clientY; } e.preventDefault(); }, { passive: false });
-    add(document, 'touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === lid) { this.camYaw -= (t.clientX - lx) * 0.0065; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (t.clientY - ly) * 0.005, -0.45, 1.1); lx = t.clientX; ly = t.clientY; } }, { passive: false });
+    add(document, 'touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === lid) { this.lookT = this.t; this.camYaw -= (t.clientX - lx) * 0.0065; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (t.clientY - ly) * 0.005, -0.45, 1.1); lx = t.clientX; ly = t.clientY; } }, { passive: false });
     const end = (e) => { for (const t of e.changedTouches) if (t.identifier === lid) lid = null; };
     add(document, 'touchend', end); add(document, 'touchcancel', end);
     add(look, 'pointerdown', (e) => { if (e.pointerType === 'touch') return; lid = 'p'; lx = e.clientX; ly = e.clientY; look.setPointerCapture(e.pointerId); });
-    add(look, 'pointermove', (e) => { if (lid !== 'p') return; this.camYaw -= (e.clientX - lx) * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (e.clientY - ly) * 0.005, -0.45, 1.1); lx = e.clientX; ly = e.clientY; });
+    add(look, 'pointermove', (e) => { if (lid !== 'p') return; this.lookT = this.t; this.camYaw -= (e.clientX - lx) * 0.006; this.camPitch = THREE.MathUtils.clamp(this.camPitch + (e.clientY - ly) * 0.005, -0.45, 1.1); lx = e.clientX; ly = e.clientY; });
     add(look, 'pointerup', () => { if (lid === 'p') lid = null; });
     $('#brMapBtn').onclick = () => this.toggleMap();
     $('#brMapBig').onclick = (e) => this.mapClick(e);
@@ -382,7 +396,7 @@ export class BRView {
     const P = this.local; if (!P || !P.alive) return null;
     const s = this.g.input.read(0), T = this.g.input.touchBtn, K = this.keys;
     const pad = navigator.getGamepads?.()[0];
-    if (pad?.connected) { const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0; if (Math.abs(rx) > 0.15) this.camYaw -= rx * dt * 2.6; if (Math.abs(ry) > 0.15) this.camPitch = THREE.MathUtils.clamp(this.camPitch + ry * dt * 1.8, -0.45, 1.1); }
+    if (pad?.connected) { const rx = pad.axes[2] || 0, ry = pad.axes[3] || 0; if (Math.abs(rx) > 0.15) { this.lookT = this.t; this.camYaw -= rx * dt * 2.6; } if (Math.abs(ry) > 0.15) this.camPitch = THREE.MathUtils.clamp(this.camPitch + ry * dt * 1.8, -0.45, 1.1); }
     const fw = V.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw)), rt = V2.set(-fw.z, 0, fw.x);
     const I = P.input;
     I.mx = rt.x * s.x + fw.x * s.y; I.mz = rt.z * s.x + fw.z * s.y;
@@ -426,14 +440,25 @@ export class BRView {
   // ---------------------------------------------------------------- camera
   focus() { const P = this.local; if (P && (P.alive || !this.spectate)) return P; return this.spectate || P || { x: 0, y: 0, z: 0 }; }
   updateCamera(dt) {
-    const P = this.focus(), sim = this.sim, cam = this.cam;
+    const P0 = this.focus(), sim = this.sim, cam = this.cam;
+    const R = P0.id !== undefined ? this.rpos(P0, this._cp || (this._cp = { x: 0, y: 0, z: 0 })) : P0;
+    const P = { x: R.x, y: R.y, z: R.z, state: P0.state, alive: P0.alive, swim: P0.swim };
     let tx, ty, tz, dist = this.camDist;
     // Indoors: lift the roof and swing the camera up over the walls so the room reads from above.
     const home = P.state === 'ground' && P.alive !== false ? sim.homes?.at(P.x, P.z, -0.05) : null; this.world.setInside(home);
     this.indoorK = THREE.MathUtils.damp(this.indoorK || 0, home ? 1 : 0, 6, dt);
     if (P.state === 'plane') { const pp = sim.planePos(); tx = pp.x; ty = pp.y; tz = pp.z; dist = 34; }
     else if (P.state === 'fall') { tx = P.x; ty = P.y + 2; tz = P.z; dist = 12; }
-    else { tx = P.x; ty = (P.swim ? -0.4 : this.map.ground(P.x, P.z) + Math.max(0, P.y - this.map.ground(P.x, P.z))) + 1.75; tz = P.z; }
+    else {
+      tx = P.x; tz = P.z; ty = (P.swim ? -0.4 : this.map.ground(P.x, P.z) + Math.max(0, P.y - this.map.ground(P.x, P.z))) + 1.75 * BR_SIZE;
+      // the ground under a running warrior rises and falls: follow it smoothly so the view does not bob
+      this.camTy = this.camSnap || this.camTy === undefined ? ty : THREE.MathUtils.damp(this.camTy, ty, 9, dt); ty = this.camTy;
+    }
+    // In a melee fight, when you are not turning the camera yourself, it eases round to keep the
+    // foe in front of you and pulls back a little so both warriors stay in frame.
+    const T = this.aimTarget, fighting = T && P.state === 'ground' && this.t - (this.lookT || -9) > 0.9;
+    if (fighting) { const want = Math.atan2(T.x - P.x, T.z - P.z), d = wrap(want - this.camYaw); if (Math.abs(d) < 2.2) this.camYaw += d * (1 - Math.exp(-2.2 * dt)); }
+    this.fightK = THREE.MathUtils.damp(this.fightK || 0, T && P.state === 'ground' ? 1 : 0, 3, dt); dist += this.fightK * 1.1;
     const pitch = THREE.MathUtils.lerp(this.camPitch, Math.max(this.camPitch, 0.7), this.indoorK); dist = THREE.MathUtils.lerp(dist, Math.min(dist, 6), this.indoorK);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const fx = Math.sin(this.camYaw) * cp, fz = Math.cos(this.camYaw) * cp;
@@ -484,10 +509,24 @@ export class BRView {
     this.mm = $('#brMini').getContext('2d');
     const big = $('#brMapBig canvas'); this.bigCtx = big.getContext('2d');
   }
+  // The warrior you are fighting: name, health and armour at the top of the screen.
+  updateFoe() {
+    const el = $('#brFoe'); if (!el) return;
+    const P = this.local, fresh = this.foe && this.t - (this.foeT || 0) < 5;
+    const f = this.aimTarget || (fresh && this.foe.alive && Math.hypot(this.foe.x - P.x, this.foe.z - P.z) < 30 ? this.foe : null);
+    if (!f || !P.alive) { if (this.foeShown) { el.classList.remove('on'); this.foeShown = null; } return; }
+    const hp = Math.max(0, f.hp / f.maxHp), w = f.weapons?.[f.cur], wn = (w ? ITEM[w.id]?.name || '' : 'Bare hands') + (f.armour ? ' · ' + (ITEM[f.armour.id]?.name || 'Armour') : '') + (f.blocking ? ' · guarding' : '');
+    const key = f.id + '|' + Math.round(hp * 200) + '|' + wn;
+    if (key === this.foeShown) return; this.foeShown = key;
+    el.innerHTML = `<div class="brFoeTop"><b>${esc(f.name)}</b><span>${esc(wn)}</span></div><div class="brFoeHp"><i class="lag" style="width:${(this.foeLag = Math.max(hp, f.id === this.foeLagId ? this.foeLag ?? hp : hp)) * 100}%"></i><i style="width:${hp * 100}%;background:${hp > 0.5 ? '#5ad16a' : hp > 0.25 ? '#ffb43a' : '#ff4a3a'}"></i></div>`;
+    this.foeLagId = f.id; el.classList.add('on');
+    clearTimeout(this.foeLagT); this.foeLagT = setTimeout(() => { this.foeLag = hp; this.foeShown = null; }, 600);
+  }
   updateHud(dt) {
     const sim = this.sim, P = this.local; if (!P) return;
     const alive = sim.players.filter((p) => p.alive && !p.boss).length;
     $('#brAlive').textContent = alive; $('#brKills').textContent = P.kills;
+    this.updateFoe();
     const Zn = sim.zone, tm = Math.ceil(sim.zoneTimer());
     $('#brZone').textContent = sim.phase === 'plane' && Zn.stage === 0 ? (P.state === 'plane' ? 'Jump from the vimana!' : 'The Maya barrier gathers…') : Zn.phase === 'final' ? 'Last stand' : Zn.phase === 'wait' ? `Barrier closes in ${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}` : `Barrier closing · ${tm}s`;
     this.whereT = (this.whereT || 0) - dt; if (this.whereT <= 0) { this.whereT = 0.4; this.updateWhere(); }
@@ -548,10 +587,10 @@ export class BRView {
     for (const p of this.sim.players) {
       if (p === this.local || !p.alive || p.state !== 'ground') continue;
       const d = Math.hypot(p.x - c.x, p.z - c.z); if (d > 28) continue;
-      const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.5, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
+      const v = V.set(p.x, this.map.ground(p.x, p.z) + 2.5 * BR_SIZE, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
       out.push(`<div class="brTag${p.boss ? ' boss' : ''}" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%"><span>${esc(p.name)}</span><i><b style="width:${p.hp / p.maxHp * 100}%"></b></i></div>`);
     }
-    for (const sy of this.sayings || []) { if (sy.t <= 0 || !sy.p.alive) continue; const p = sy.p; const v = V.set(p.x, this.map.ground(p.x, p.z) + 3.1 + (1.4 - sy.t) * 0.6, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push(`<div class="brSay" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%;opacity:${Math.min(1, sy.t * 2)}">${esc(sy.text)}</div>`); }
+    for (const sy of this.sayings || []) { if (sy.t <= 0 || !sy.p.alive) continue; const p = sy.p; const v = V.set(p.x, this.map.ground(p.x, p.z) + 3.1 * BR_SIZE + (1.4 - sy.t) * 0.6, p.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push(`<div class="brSay" style="left:${(v.x + 1) / 2 * 100}%;top:${(1 - v.y) / 2 * 100}%;opacity:${Math.min(1, sy.t * 2)}">${esc(sy.text)}</div>`); }
     if (c.state === 'ground') for (const r of this.roadTags || []) {
       const v = V.set(r.x, this.map.ground(r.x, r.z) + 1.2, r.z).project(this.cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
       out.push(`<div class="brRoadTag ${r.cls}" style="left:${((v.x + 1) / 2 * 100).toFixed(1)}%;top:${((1 - v.y) / 2 * 100).toFixed(1)}%">${esc(r.n)}</div>`);
